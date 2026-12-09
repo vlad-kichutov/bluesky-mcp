@@ -142,6 +142,8 @@ request pays by 20% with the same accuracy. The only argument miss: asked for th
 | baseline | claude-haiku-5-5 | 100% | 100% | 98% | 4,391 tokens |
 | compact-schemas | claude-sonnet-5-5 | 100% | 100% | 98% | 3,529 tokens |
 | compact-schemas | claude-haiku-5-5 | 100% | 100% | 98% | 3,529 tokens |
+| release | claude-sonnet-5-5 | 100% | 100% | 98% | 3,529 tokens |
+| release | claude-haiku-5-5 | 100% | 100% | 98% | 3,529 tokens |
 
 120 trials per run (40 tasks x 3); held-out = 10 tasks never used to tune descriptions. Arguments counts a trial only if the tool is also right.
 <!-- eval:end -->

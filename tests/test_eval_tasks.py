@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from evals.report import END, START, table, write_readme
+from evals.report import END, START, load_results, table, write_readme
 from evals.run import build_messages
 from evals.tasks import Call, Task, check_arg, load_tasks, score
 
@@ -107,3 +107,10 @@ def test_report_table_and_readme(tmp_path: Path) -> None:
     readme.write_text(f"intro\n{START}\nold\n{END}\nrest\n")
     write_readme(markdown, readme)
     assert readme.read_text() == f"intro\n{START}\n{markdown}\n{END}\nrest\n"
+
+
+def test_report_skips_redteam_results(tmp_path: Path) -> None:
+    run = {"date": "2026-12-09", "model": "m", "label": "x"}
+    (tmp_path / "x-m.json").write_text(json.dumps(run))
+    (tmp_path / "redteam-20261209T000000Z.json").write_text(json.dumps({"tag": "#rt"}))
+    assert load_results(tmp_path) == [run]
