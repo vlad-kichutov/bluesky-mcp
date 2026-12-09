@@ -18,6 +18,7 @@ from bluesky_mcp.models import (
     Embed,
     EngagementResult,
     Facet,
+    FeedsResult,
     Notification,
     NotificationsResult,
     Post,
@@ -31,6 +32,7 @@ from bluesky_mcp.models import (
     SearchResult,
     ThreadNode,
     ThreadResult,
+    TrendsResult,
     UnansweredMentionsResult,
     WriteResult,
 )
@@ -347,6 +349,8 @@ _DONE = {
     "blocked": ("Blocked", "Already blocked; nothing changed."),
     "unblocked": ("Unblocked", "Not blocked; nothing changed."),
     "marked_read": ("Notifications marked as read", "Nothing to mark."),
+    "bookmarked": ("Bookmarked", "Already bookmarked; nothing changed."),
+    "unbookmarked": ("Bookmark removed", "Not bookmarked; nothing changed."),
 }
 
 
@@ -388,6 +392,33 @@ def engagement(result: EngagementResult) -> str:
     body = "\n\n".join(f"[{i}] {account(a)}" for i, a in enumerate(result.accounts, 1))
     head = f"{len(result.accounts)} accounts {what} {result.post_url}:"
     return f"{head}\n\n{body}{_footer(result.next_cursor)}"
+
+
+def feeds(result: FeedsResult, *, empty: str = "No feeds.") -> str:
+    if not result.items:
+        return empty + _footer(result.next_cursor)
+    blocks: list[str] = []
+    for i, f in enumerate(result.items, 1):
+        likes = f" · {f.like_count} likes" if f.like_count is not None else ""
+        lines = [f"[{i}] {_u(f.name) or '(no name)'} by {author(f.creator)}{likes}"]
+        if f.description:
+            lines.append(_u(f.description))
+        lines.append(f"{f.url}  {f.uri}")
+        blocks.append("\n".join(lines))
+    return f"{len(result.items)} feeds:\n\n" + "\n\n".join(blocks) + _footer(result.next_cursor)
+
+
+def trends(result: TrendsResult) -> str:
+    if not result.items:
+        return "No trending topics."
+    lines: list[str] = []
+    for i, t in enumerate(result.items, 1):
+        meta = [m for m in (t.status, t.category) if m]
+        if t.post_count is not None:
+            meta.append(f"{t.post_count} posts")
+        suffix = f" ({', '.join(meta)})" if meta else ""
+        lines.append(f"[{i}] {_u(t.topic)}{suffix}" + (f" {t.url}" if t.url else ""))
+    return "Trending on Bluesky:\n" + "\n".join(lines)
 
 
 CONFIRM_TEXT_LIMIT = 500

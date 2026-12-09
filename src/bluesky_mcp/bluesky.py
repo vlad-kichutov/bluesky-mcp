@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import secrets
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -47,6 +48,8 @@ from bluesky_mcp.models import (
     Embed,
     EmbedKind,
     Facet,
+    FeedInfo,
+    FeedsResult,
     FollowListKind,
     Link,
     Me,
@@ -62,8 +65,10 @@ from bluesky_mcp.models import (
     StrongRef,
     ThreadNode,
     ThreadResult,
+    Trend,
+    TrendsResult,
 )
-from bluesky_mcp.refs import post_web_url, profile_web_url
+from bluesky_mcp.refs import FEED, WEB_BASE, post_web_url, profile_web_url, record_web_url
 from bluesky_mcp.untrusted import (
     ALT_MAX_LEN,
     DESCRIPTION_MAX_LEN,
@@ -225,6 +230,26 @@ class BlueskyClient(Protocol):
     async def unblock(self, block_uri: str) -> None: ...
 
     async def mark_notifications_read(self) -> None: ...
+
+    # -- feeds --
+
+    async def get_feed(self, uri: str, *, limit: int, cursor: str | None) -> PostsResult: ...
+
+    async def search_feeds(
+        self, query: str | None, *, limit: int, cursor: str | None
+    ) -> FeedsResult:
+        """Feeds matching ``query``, or popular feeds without one."""
+        ...
+
+    async def get_saved_feeds(self) -> FeedsResult: ...
+
+    async def get_trends(self, *, limit: int) -> TrendsResult: ...
+
+    async def get_bookmarks(self, *, limit: int, cursor: str | None) -> PostsResult: ...
+
+    async def bookmark(self, post: StrongRef) -> None: ...
+
+    async def unbookmark(self, uri: str) -> None: ...
 
 
 # --- implementation ---------------------------------------------------------------
@@ -851,6 +876,65 @@ class AtprotoBlueskyClient:
 
         await self._call("update_seen", send)
 
+    # -- feeds --
+
+    async def get_feed(self, uri: str, *, limit: int, cursor: str | None) -> PostsResult:
+        params = models.AppBskyFeedGetFeed.Params(feed=uri, limit=limit, cursor=cursor)
+        r = await self._call("get_feed", lambda c: c.app.bsky.feed.get_feed(params))
+        return PostsResult(items=[convert_feed_item(i) for i in r.feed], next_cursor=r.cursor)
+
+    async def search_feeds(
+        self, query: str | None, *, limit: int, cursor: str | None
+    ) -> FeedsResult:
+        params = models.AppBskyUnspeccedGetPopularFeedGenerators.Params(
+            query=query, limit=limit, cursor=cursor
+        )
+        r = await self._call(
+            "get_popular_feed_generators",
+            lambda c: c.app.bsky.unspecced.get_popular_feed_generators(params),
+        )
+        return FeedsResult(items=[convert_feed(f) for f in r.feeds], next_cursor=r.cursor)
+
+    async def get_saved_feeds(self) -> FeedsResult:
+        prefs = await self._call("get_preferences", lambda c: c.app.bsky.actor.get_preferences())
+        uris = [
+            item.value
+            for pref in prefs.preferences
+            if isinstance(pref, models.AppBskyActorDefs.SavedFeedsPrefV2)
+            for item in pref.items
+            if item.type == "feed"
+        ]
+        if not uris:
+            return FeedsResult(items=[])
+        params = models.AppBskyFeedGetFeedGenerators.Params(feeds=uris)
+        r = await self._call(
+            "get_feed_generators", lambda c: c.app.bsky.feed.get_feed_generators(params)
+        )
+        return FeedsResult(items=[convert_feed(f) for f in r.feeds])
+
+    async def get_trends(self, *, limit: int) -> TrendsResult:
+        params = models.AppBskyUnspeccedGetTrends.Params(limit=limit)
+        r = await self._call("get_trends", lambda c: c.app.bsky.unspecced.get_trends(params))
+        return TrendsResult(items=[t for t in map(convert_trend, r.trends) if t is not None])
+
+    async def get_bookmarks(self, *, limit: int, cursor: str | None) -> PostsResult:
+        params = models.AppBskyBookmarkGetBookmarks.Params(limit=limit, cursor=cursor)
+        r = await self._call("get_bookmarks", lambda c: c.app.bsky.bookmark.get_bookmarks(params))
+        posts = [
+            convert_post(b.item)
+            for b in r.bookmarks
+            if isinstance(b.item, models.AppBskyFeedDefs.PostView)
+        ]
+        return PostsResult(items=posts, next_cursor=r.cursor)
+
+    async def bookmark(self, post: StrongRef) -> None:
+        data = models.AppBskyBookmarkCreateBookmark.Data(uri=post.uri, cid=post.cid)
+        await self._call("create_bookmark", lambda c: c.app.bsky.bookmark.create_bookmark(data))
+
+    async def unbookmark(self, uri: str) -> None:
+        data = models.AppBskyBookmarkDeleteBookmark.Data(uri=uri)
+        await self._call("delete_bookmark", lambda c: c.app.bsky.bookmark.delete_bookmark(data))
+
 
 # --- facets -------------------------------------------------------------------------
 
@@ -1113,6 +1197,7 @@ def convert_post_info(view: models.AppBskyFeedDefs.PostView) -> PostInfo:
         root=root,
         my_like_uri=view.viewer.like if view.viewer else None,
         my_repost_uri=view.viewer.repost if view.viewer else None,
+        bookmarked=bool(view.viewer and view.viewer.bookmarked),
     )
 
 
@@ -1133,6 +1218,34 @@ def convert_profile(p: models.AppBskyActorDefs.ProfileViewDetailed) -> Profile:
         you_block=bool(viewer and viewer.blocking),
         blocks_you=bool(viewer and viewer.blocked_by),
         muted=bool(viewer and viewer.muted),
+    )
+
+
+def convert_feed(view: models.AppBskyFeedDefs.GeneratorView) -> FeedInfo:
+    return FeedInfo(
+        uri=view.uri,
+        url=record_web_url(view.uri, FEED, view.creator.handle),
+        name=untrusted(view.display_name, TITLE_MAX_LEN),
+        description=untrusted(view.description, DESCRIPTION_MAX_LEN),
+        creator=convert_author(view.creator),
+        like_count=view.like_count,
+    )
+
+
+_TREND_LINK_RE = re.compile(r"^/[A-Za-z0-9._:~/-]{1,300}$")
+
+
+def convert_trend(view: models.AppBskyUnspeccedDefs.TrendView) -> Trend | None:
+    topic = untrusted(view.display_name or view.topic, TITLE_MAX_LEN)
+    if topic is None:
+        return None
+    link = view.link if _TREND_LINK_RE.fullmatch(view.link or "") else None
+    return Trend(
+        topic=topic,
+        url=f"{WEB_BASE}{link}" if link else None,
+        post_count=view.post_count,
+        status=view.status if view.status in ("hot",) else None,
+        category=view.category if view.category and view.category.isidentifier() else None,
     )
 
 

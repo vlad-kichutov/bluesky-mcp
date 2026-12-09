@@ -205,6 +205,36 @@ class EngagementResult(_Model):
     next_cursor: str | None = None
 
 
+class FeedInfo(_Model):
+    """A custom feed (feed generator)."""
+
+    uri: str = Field(description="AT-URI; pass it, or url, to get_feed.")
+    url: str
+    name: Untrusted | None = None
+    description: Untrusted | None = None
+    creator: Author
+    like_count: int | None = None
+
+
+class FeedsResult(_Model):
+    items: list[FeedInfo]
+    next_cursor: str | None = None
+
+
+class Trend(_Model):
+    """A topic trending on Bluesky. Topics come from what people post."""
+
+    topic: Untrusted
+    url: str | None = Field(default=None, description="bsky.app page for the topic.")
+    post_count: int | None = None
+    status: str | None = Field(default=None, description='"hot" when it is surging.')
+    category: str | None = None
+
+
+class TrendsResult(_Model):
+    items: list[Trend]
+
+
 class PostsResult(_Model):
     items: list[Post]
     next_cursor: str | None = None
@@ -329,6 +359,7 @@ class PostInfo(_Model):
     root: StrongRef | None = Field(default=None, description="Thread root if this is a reply.")
     my_like_uri: str | None = None
     my_repost_uri: str | None = None
+    bookmarked: bool = False
 
 
 class ActorInfo(_Model):
@@ -390,6 +421,8 @@ WriteAction = Literal[
     "blocked",
     "unblocked",
     "marked_read",
+    "bookmarked",
+    "unbookmarked",
 ]
 
 

@@ -252,3 +252,43 @@ async def test_social_round_trip(
             assert (await ok("unmute_user", {"actor": "atproto.com"}))["changed"] is True
         finally:
             await ok("delete_post", {"post": url})
+
+
+DISCOVER = "https://bsky.app/profile/bsky.app/feed/whats-hot"
+
+
+async def test_feeds_round_trip(
+    live_settings: Settings, live_client: AtprotoBlueskyClient, tmp_path: Path
+) -> None:
+    """Feeds, trends and a bookmark on the TEST account, removed at the end."""
+    settings = live_settings.model_copy(
+        update={
+            "mode": Mode.WRITE,
+            "require_confirmation": False,
+            "toolsets": frozenset({Toolset.CORE, Toolset.FEEDS}),
+        }
+    )
+    safety = WriteSafety(
+        previews=PreviewStore(), budget=WriteBudget(10), audit=AuditLog(tmp_path / "a.jsonl")
+    )
+    async with Client(build_server(settings, client=live_client, safety=safety)) as mcp:
+
+        async def ok(tool: str, args: dict[str, Any]) -> dict[str, Any]:
+            result = await mcp.call_tool(tool, args)
+            assert not result.is_error, result.content
+            assert result.structured_content is not None
+            return result.structured_content
+
+        posts = (await ok("get_feed", {"feed": DISCOVER, "limit": 5}))["items"]
+        assert posts
+        assert (await ok("search_feeds", {"query": "science", "limit": 3}))["items"]
+        await ok("get_saved_feeds", {})
+        await ok("get_trending_topics", {"limit": 5})
+        await ok("get_bookmarks", {"limit": 5})
+        target = posts[0]["url"]
+        added = await ok("bookmark_post", {"post": target})
+        try:
+            assert added["changed"] is True
+        finally:
+            removed = await eventually(mcp, "unbookmark_post", {"post": target})
+        assert removed["changed"] is True

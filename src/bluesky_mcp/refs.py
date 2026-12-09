@@ -159,3 +159,97 @@ def post_web_url(at_uri: str, author: str) -> str:
 def profile_web_url(actor: str) -> str:
     """bsky.app URL of a profile, given a handle or DID."""
     return f"{WEB_BASE}/profile/{actor}"
+
+
+# --- other records: feeds, lists, starter packs --------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class RecordRef:
+    """A record such as a feed or list, by repo (handle or DID), collection and key."""
+
+    repo: str
+    collection: str
+    rkey: str
+
+    @property
+    def is_resolved(self) -> bool:
+        return self.repo.startswith("did:")
+
+    def at_uri(self) -> str:
+        return f"at://{self.repo}/{self.collection}/{self.rkey}"
+
+    def with_repo(self, repo: str) -> RecordRef:
+        return RecordRef(repo, self.collection, self.rkey)
+
+
+@dataclass(frozen=True, slots=True)
+class RecordKind:
+    what: str
+    collection: str
+    web: str
+    """bsky.app path: "feed" for /profile/<actor>/feed/<rkey>, "starter-pack" for
+    /starter-pack/<actor>/<rkey>."""
+
+    @property
+    def hint(self) -> str:
+        if self.web == "starter-pack":
+            example = f"{WEB_BASE}/starter-pack/<handle>/<id>"
+        else:
+            example = f"{WEB_BASE}/profile/<handle>/{self.web}/<id>"
+        return f"Use a bsky.app {self.what} URL ({example}) or an AT-URI (at://<did>/{self.collection}/<id>)."
+
+
+FEED = RecordKind("feed", "app.bsky.feed.generator", "feed")
+LIST = RecordKind("list", "app.bsky.graph.list", "lists")
+STARTER_PACK = RecordKind("starter pack", "app.bsky.graph.starterpack", "starter-pack")
+
+
+def parse_record(value: str, kind: RecordKind) -> RecordRef:
+    """Parse a bsky.app URL or AT-URI of a record of ``kind``.
+
+    Raises:
+        InvalidArgumentError: if the value is not a reference to such a record.
+    """
+    value = value.strip()
+    name = kind.what.replace(" ", "_")
+    if not value or len(value) > MAX_REF_LEN:
+        raise InvalidArgumentError(f"{name}: empty or too long. {kind.hint}")
+
+    def ref(repo: str, rkey: str) -> RecordRef | None:
+        normalized = _normalize_repo(repo)
+        return (
+            RecordRef(normalized, kind.collection, rkey) if normalized and is_rkey(rkey) else None
+        )
+
+    if value.startswith("at://"):
+        parts = value.removeprefix("at://").split("?")[0].split("#")[0].split("/")
+        found = ref(parts[0], parts[2]) if len(parts) == 3 and parts[1] == kind.collection else None
+        if found:
+            return found
+        raise InvalidArgumentError(f"{name}: {value!r} is not a {kind.what} AT-URI. {kind.hint}")
+
+    segments = _web_path(value)
+    if segments is not None:
+        found = None
+        if (
+            kind.web == "starter-pack"
+            and len(segments) == 3
+            and segments[0] in ("starter-pack", "start")
+        ):
+            found = ref(segments[1], segments[2])
+        elif len(segments) == 4 and segments[0] == "profile" and segments[2] == kind.web:
+            found = ref(segments[1], segments[3])
+        if found:
+            return found
+        raise InvalidArgumentError(f"{name}: not a bsky.app {kind.what} URL. {kind.hint}")
+
+    raise InvalidArgumentError(f"{name}: {value!r} is not a {kind.what} URL or AT-URI. {kind.hint}")
+
+
+def record_web_url(at_uri: str, kind: RecordKind, actor: str | None = None) -> str:
+    """bsky.app URL of a feed, list or starter pack, by its AT-URI."""
+    repo = actor or at_uri.removeprefix("at://").split("/", 1)[0]
+    if kind.web == "starter-pack":
+        return f"{WEB_BASE}/starter-pack/{repo}/{rkey_of(at_uri)}"
+    return f"{WEB_BASE}/profile/{repo}/{kind.web}/{rkey_of(at_uri)}"

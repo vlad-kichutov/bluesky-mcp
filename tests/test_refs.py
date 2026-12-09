@@ -4,11 +4,17 @@ import pytest
 
 from bluesky_mcp.params import InvalidArgumentError
 from bluesky_mcp.refs import (
+    FEED,
+    LIST,
+    STARTER_PACK,
     PostRef,
+    RecordKind,
     parse_actor,
     parse_post,
+    parse_record,
     post_web_url,
     profile_web_url,
+    record_web_url,
     rkey_of,
 )
 
@@ -126,3 +132,64 @@ def test_rejects_non_ascii_handles() -> None:
     """The Kelvin sign lowercases to "k": it must not pass as kelly.bsky.social."""
     with pytest.raises(InvalidArgumentError):
         parse_actor("\u212aelly.bsky.social")
+
+
+@pytest.mark.parametrize(
+    ("value", "kind", "uri"),
+    [
+        (
+            "https://bsky.app/profile/alice.bsky.social/feed/mcp",
+            FEED,
+            "at://alice.bsky.social/app.bsky.feed.generator/mcp",
+        ),
+        (
+            "at://did:plc:a/app.bsky.feed.generator/mcp",
+            FEED,
+            "at://did:plc:a/app.bsky.feed.generator/mcp",
+        ),
+        (
+            "https://bsky.app/profile/did:plc:a/lists/3k",
+            LIST,
+            "at://did:plc:a/app.bsky.graph.list/3k",
+        ),
+        (
+            "https://bsky.app/starter-pack/alice.bsky.social/3k",
+            STARTER_PACK,
+            "at://alice.bsky.social/app.bsky.graph.starterpack/3k",
+        ),
+        (
+            "https://bsky.app/start/did:plc:a/3k",
+            STARTER_PACK,
+            "at://did:plc:a/app.bsky.graph.starterpack/3k",
+        ),
+    ],
+)
+def test_parse_record(value: str, kind: RecordKind, uri: str) -> None:
+    assert parse_record(value, kind).at_uri() == uri
+
+
+@pytest.mark.parametrize(
+    ("value", "kind"),
+    [
+        ("", FEED),
+        ("https://bsky.app/profile/alice.bsky.social/post/3k", FEED),
+        ("at://did:plc:a/app.bsky.graph.list/3k", FEED),
+        ("at://did:plc:a/app.bsky.feed.generator/bad key", FEED),
+        ("https://bsky.app/profile/alice.bsky.social/feed/mcp", LIST),
+        ("https://example.com/profile/a/feed/b", FEED),
+        ("feed", FEED),
+    ],
+)
+def test_parse_record_rejects(value: str, kind: RecordKind) -> None:
+    with pytest.raises(InvalidArgumentError, match=kind.what.replace(" ", "_")):
+        parse_record(value, kind)
+
+
+def test_record_web_url() -> None:
+    assert record_web_url("at://did:plc:a/app.bsky.graph.list/3k", LIST) == (
+        "https://bsky.app/profile/did:plc:a/lists/3k"
+    )
+    assert record_web_url("at://did:plc:a/app.bsky.graph.starterpack/3k", STARTER_PACK, "a.b") == (
+        "https://bsky.app/starter-pack/a.b/3k"
+    )
+    assert "starter-pack/<handle>" in STARTER_PACK.hint

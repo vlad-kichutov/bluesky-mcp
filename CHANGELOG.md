@@ -19,6 +19,8 @@ All notable changes to this project are documented here. The format follows
   `get_suggested_users`, `repost_post`, `mute_user`, `unmute_user`,
   `mark_notifications_read`, and in `full` mode `unrepost_post`, `block_user`,
   `unblock_user` (both ask the user first).
+- `feeds` toolset: `get_feed`, `search_feeds`, `get_saved_feeds`,
+  `get_trending_topics`, `get_bookmarks`, `bookmark_post`, `unbookmark_post`.
 
 ### Changed
 

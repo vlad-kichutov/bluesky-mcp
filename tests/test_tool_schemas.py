@@ -37,6 +37,8 @@ WRITES = DESTRUCTIVE | {
     "mute_user",
     "unmute_user",
     "mark_notifications_read",
+    "bookmark_post",
+    "unbookmark_post",
 }
 
 

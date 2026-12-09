@@ -27,12 +27,14 @@ from mcp.types import TextContent
 from bluesky_mcp import render
 from bluesky_mcp.bluesky import (
     convert_account,
+    convert_feed,
     convert_notification,
     convert_post,
     convert_profile,
+    convert_trend,
 )
 from bluesky_mcp.config import Settings
-from bluesky_mcp.models import AccountsResult, EngagementResult
+from bluesky_mcp.models import AccountsResult, EngagementResult, FeedsResult, TrendsResult
 from bluesky_mcp.server import build_server
 from bluesky_mcp.untrusted import CLOSE_TAG, OPEN_TAG
 from tests.fakes import FakeBluesky
@@ -185,7 +187,7 @@ def test_profile_and_notification_surfaces(payload: str) -> None:
 
 
 @pytest.mark.parametrize("payload", CORPUS.values(), ids=CORPUS.keys())
-def test_account_list_surfaces(payload: str) -> None:
+def test_list_surfaces(payload: str) -> None:
     account = convert_account(
         models.AppBskyActorDefs.ProfileView(
             did="did:plc:evil", handle="evil.bsky.social", display_name=payload, description=payload
@@ -195,9 +197,34 @@ def test_account_list_surfaces(payload: str) -> None:
     quotes = EngagementResult(
         kind="quotes", post_url="https://bsky.app/x", posts=[convert_post(hostile_post(payload))]
     )
+    feed = models.AppBskyFeedDefs.GeneratorView(
+        uri="at://did:plc:evil/app.bsky.feed.generator/f",
+        cid="cf",
+        did="did:web:evil.example",
+        creator=models.AppBskyActorDefs.ProfileView(
+            did="did:plc:evil", handle="evil.bsky.social", display_name=payload
+        ),
+        display_name=payload,
+        description=payload,
+        indexed_at=TS,
+    )
+    feeds = FeedsResult(items=[convert_feed(feed)])
+    trend = convert_trend(
+        models.AppBskyUnspeccedDefs.TrendView(
+            topic=payload,
+            display_name=payload,
+            link="/x",
+            actors=[],
+            started_at=TS,
+            post_count=1,
+        )
+    )
+    trends = TrendsResult(items=[trend] if trend else [])
     for text, model in (
         (render.accounts(accounts), accounts),
         (render.engagement(quotes), quotes),
+        (render.feeds(feeds), feeds),
+        (render.trends(trends), trends),
     ):
         assert_no_invisible(text)
         assert_contained(text)

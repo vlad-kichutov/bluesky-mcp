@@ -1109,3 +1109,111 @@ async def test_post_and_actor_info_carry_repost_mute_and_block() -> None:
     assert (await h.client.get_post_info(view.uri)).my_repost_uri == "at://me/repost/1"
     info = await h.client.get_actor_info("did:plc:bob")
     assert (info.muted, info.my_block_uri) == (True, "at://me/block/1")
+
+
+# --- feeds --------------------------------------------------------------------------
+
+
+def generator(rkey: str = "mcp") -> models.AppBskyFeedDefs.GeneratorView:
+    return models.AppBskyFeedDefs.GeneratorView(
+        uri=f"at://did:plc:alice/app.bsky.feed.generator/{rkey}",
+        cid="cg",
+        did="did:web:feed.example",
+        creator=profile_views("alice")[0],
+        display_name="MCP news",
+        description="About MCP",
+        indexed_at=TS,
+        like_count=7,
+    )
+
+
+async def test_feeds_and_saved_feeds() -> None:
+    saved = models.AppBskyActorDefs.SavedFeedsPrefV2(
+        items=[
+            models.AppBskyActorDefs.SavedFeed(
+                id="1", pinned=True, type="timeline", value="following"
+            ),
+            models.AppBskyActorDefs.SavedFeed(
+                id="2", pinned=True, type="feed", value=generator().uri
+            ),
+        ]
+    )
+    h = Harness(
+        [
+            models.AppBskyFeedGetFeed.Response(
+                feed=[models.AppBskyFeedDefs.FeedViewPost(post=post_view())], cursor="c"
+            ),
+            models.AppBskyUnspeccedGetPopularFeedGenerators.Response(feeds=[generator()]),
+            models.AppBskyActorGetPreferences.Response(preferences=[saved]),
+            models.AppBskyFeedGetFeedGenerators.Response(feeds=[generator()]),
+            models.AppBskyActorGetPreferences.Response(preferences=[]),
+        ]
+    )
+    page = await h.client.get_feed(generator().uri, limit=5, cursor=None)
+    assert (len(page.items), page.next_cursor) == (1, "c")
+    (feed,) = (await h.client.search_feeds("mcp", limit=5, cursor=None)).items
+    assert feed.url == "https://bsky.app/profile/alice.bsky.social/feed/mcp"
+    assert feed.name is not None
+    assert feed.name.untrusted == "MCP news"
+    assert [f.uri for f in (await h.client.get_saved_feeds()).items] == [generator().uri]
+    assert (await h.client.get_saved_feeds()).items == []  # no saved feeds: one call only
+    assert h.fake.calls[-1] == "app.bsky.actor.get_preferences"
+
+
+async def test_trends_keep_only_safe_links() -> None:
+    def trend(link: str, **kw: Any) -> models.AppBskyUnspeccedDefs.TrendView:
+        return models.AppBskyUnspeccedDefs.TrendView(
+            topic="t",
+            display_name="Topic",
+            link=link,
+            actors=[],
+            started_at=TS,
+            post_count=5,
+            **kw,
+        )
+
+    h = Harness(
+        [
+            models.AppBskyUnspeccedGetTrends.Response(
+                trends=[
+                    trend("/profile/trending.bsky.app/feed/1", status="hot", category="news"),
+                    trend("https://evil.example/", status="evil\nstatus", category="no way"),
+                ]
+            )
+        ]
+    )
+    good, bad = (await h.client.get_trends(limit=5)).items
+    assert (good.url, good.status, good.category) == (
+        "https://bsky.app/profile/trending.bsky.app/feed/1",
+        "hot",
+        "news",
+    )
+    assert (bad.url, bad.status, bad.category) == (None, None, None)
+
+
+async def test_bookmarks() -> None:
+    blocked = models.AppBskyFeedDefs.BlockedPost(
+        uri="at://x/app.bsky.feed.post/b",
+        blocked=True,
+        author=models.AppBskyFeedDefs.BlockedAuthor(did="did:plc:x"),
+    )
+    ref = models.ComAtprotoRepoStrongRef.Main(uri="at://x/app.bsky.feed.post/b", cid="c")
+    h = Harness(
+        [
+            models.AppBskyBookmarkGetBookmarks.Response(
+                bookmarks=[
+                    models.AppBskyBookmarkDefs.BookmarkView(subject=ref, item=post_view()),
+                    models.AppBskyBookmarkDefs.BookmarkView(subject=ref, item=blocked),
+                ]
+            ),
+            None,
+            None,
+        ]
+    )
+    assert len((await h.client.get_bookmarks(limit=5, cursor=None)).items) == 1
+    await h.client.bookmark(StrongRef(uri="at://x/app.bsky.feed.post/b", cid="c"))
+    await h.client.unbookmark("at://x/app.bsky.feed.post/b")
+    assert h.fake.calls[1:] == [
+        "app.bsky.bookmark.create_bookmark",
+        "app.bsky.bookmark.delete_bookmark",
+    ]

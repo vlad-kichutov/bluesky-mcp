@@ -16,6 +16,8 @@ from bluesky_mcp.models import (
     ContentLabel,
     DraftPost,
     Embed,
+    FeedInfo,
+    FeedsResult,
     Link,
     Me,
     Notification,
@@ -29,6 +31,8 @@ from bluesky_mcp.models import (
     StrongRef,
     ThreadNode,
     ThreadResult,
+    Trend,
+    TrendsResult,
 )
 from bluesky_mcp.untrusted import untrusted
 
@@ -150,6 +154,12 @@ class FakeBluesky:
     quotes: dict[str, list[Post]] = field(default_factory=dict[str, list[Post]])
     users: list[Account] = field(default_factory=list[Account])
     """Search results and suggestions."""
+    feeds: dict[str, list[Post]] = field(default_factory=dict[str, list[Post]])
+    feed_infos: list[FeedInfo] = field(default_factory=list[FeedInfo])
+    """Search results; the saved feeds are the ones with ``saved_feed_uris``."""
+    saved_feed_uris: list[str] = field(default_factory=list[str])
+    trends: list[Trend] = field(default_factory=list[Trend])
+    bookmarks: list[Post] = field(default_factory=list[Post])
 
     def _record(self, name: str, **kwargs: Any) -> None:
         self.calls.append((name, kwargs))
@@ -356,6 +366,41 @@ class FakeBluesky:
     async def mark_notifications_read(self) -> None:
         self._write("mark_notifications_read")
 
+    # -- feeds --
+
+    async def get_feed(self, uri: str, *, limit: int, cursor: str | None) -> PostsResult:
+        self._record("get_feed", uri=uri, limit=limit, cursor=cursor)
+        if uri not in self.feeds:
+            raise NotFoundError("Unknown feed.")
+        page, next_cursor = _paginate(self.feeds[uri], limit, cursor)
+        return PostsResult(items=page, next_cursor=next_cursor)
+
+    async def search_feeds(
+        self, query: str | None, *, limit: int, cursor: str | None
+    ) -> FeedsResult:
+        self._record("search_feeds", query=query, limit=limit, cursor=cursor)
+        page, next_cursor = _paginate(self.feed_infos, limit, cursor)
+        return FeedsResult(items=page, next_cursor=next_cursor)
+
+    async def get_saved_feeds(self) -> FeedsResult:
+        self._record("get_saved_feeds")
+        return FeedsResult(items=[f for f in self.feed_infos if f.uri in self.saved_feed_uris])
+
+    async def get_trends(self, *, limit: int) -> TrendsResult:
+        self._record("get_trends", limit=limit)
+        return TrendsResult(items=self.trends[:limit])
+
+    async def get_bookmarks(self, *, limit: int, cursor: str | None) -> PostsResult:
+        self._record("get_bookmarks", limit=limit, cursor=cursor)
+        page, next_cursor = _paginate(self.bookmarks, limit, cursor)
+        return PostsResult(items=page, next_cursor=next_cursor)
+
+    async def bookmark(self, post: StrongRef) -> None:
+        self._write("bookmark", uri=post.uri, cid=post.cid)
+
+    async def unbookmark(self, uri: str) -> None:
+        self._write("unbookmark", uri=uri)
+
 
 def thread_with_replies(
     root: Post, replies: list[Post], parents: list[Post] | None = None
@@ -373,6 +418,7 @@ def post_info(
     *,
     liked: bool = False,
     reposted: bool = False,
+    bookmarked: bool = False,
     root: StrongRef | None = None,
 ) -> PostInfo:
     uri = f"at://did:plc:{by}/app.bsky.feed.post/{rkey}"
@@ -386,6 +432,7 @@ def post_info(
         root=root,
         my_like_uri=f"at://{ME.did}/app.bsky.feed.like/old" if liked else None,
         my_repost_uri=f"at://{ME.did}/app.bsky.feed.repost/old" if reposted else None,
+        bookmarked=bookmarked,
     )
 
 
@@ -419,3 +466,15 @@ def _attachment_keys(post: DraftPost) -> set[str]:
     if post.link_card is not None and post.link_card.thumb is not None:
         keys.add(post.link_card.thumb.sha256)
     return keys
+
+
+def feed_info(rkey: str, by: str = "alice", name: str = "MCP news") -> FeedInfo:
+    uri = f"at://did:plc:{by}/app.bsky.feed.generator/{rkey}"
+    return FeedInfo(
+        uri=uri,
+        url=f"https://bsky.app/profile/{by}.bsky.social/feed/{rkey}",
+        name=untrusted(name),
+        description=untrusted("Posts about the Model Context Protocol"),
+        creator=author(by),
+        like_count=12,
+    )

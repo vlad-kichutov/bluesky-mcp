@@ -98,6 +98,13 @@ The tables are generated from the server (`uv run python -m scripts.tool_docs`).
 | `unrepost_post` | `social` | `full` | destructive | Remove your repost of a post; does nothing if you have not reposted it. |
 | `block_user` | `social` | `full` | destructive | Block an account (public): no replies, mentions or follows from it. |
 | `unblock_user` | `social` | `full` | destructive | Unblock an account; does nothing if you have not blocked it. |
+| `get_feed` | `feeds` | `read_only` | read | Read the posts of a custom feed, such as Discover or a topic feed. |
+| `search_feeds` | `feeds` | `read_only` | read | Find custom feeds by topic; without a query, list popular feeds. |
+| `get_saved_feeds` | `feeds` | `read_only` | read | List the custom feeds you saved or pinned in Bluesky. |
+| `get_trending_topics` | `feeds` | `read_only` | read | List the topics trending on Bluesky right now. |
+| `get_bookmarks` | `feeds` | `read_only` | read | List the posts you bookmarked (saved), newest first. |
+| `bookmark_post` | `feeds` | `write` | write | Bookmark (save) a post privately; does nothing if it is already bookmarked. |
+| `unbookmark_post` | `feeds` | `write` | write | Remove a post from your bookmarks; does nothing if it is not bookmarked. |
 
 | Prompt | Lowest mode | What it does |
 |---|---|---|

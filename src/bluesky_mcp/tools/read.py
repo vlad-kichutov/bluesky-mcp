@@ -69,7 +69,7 @@ ActorArg = Annotated[
 ]
 
 
-def _visible(post: Post, verbosity: str) -> Post:
+def visible(post: Post, verbosity: str) -> Post:
     return post if verbosity == "full" else post.compact()
 
 
@@ -189,7 +189,7 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
                 if next_cursor is None or len(items) >= limit:
                     break
             result = PostsResult(
-                items=[_visible(p, verbosity) for p in items], next_cursor=next_cursor
+                items=[visible(p, verbosity) for p in items], next_cursor=next_cursor
             )
             return tool_result(result, render.posts(result, empty="No posts in the timeline."))
 
@@ -243,7 +243,7 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
                 limit=limit,
                 cursor=cursor,
             )
-            result = page.model_copy(update={"items": [_visible(p, verbosity) for p in page.items]})
+            result = page.model_copy(update={"items": [visible(p, verbosity) for p in page.items]})
             return tool_result(result, render.search(result))
 
     @server.tool(title="Get thread", annotations=READ_ONLY)
@@ -281,7 +281,7 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
                 )
                 posts = feed.items
             result = ProfileResult(
-                profile=profile, recent_posts=[_visible(p, verbosity) for p in posts]
+                profile=profile, recent_posts=[visible(p, verbosity) for p in posts]
             )
             return tool_result(result, render.profile_result(result))
 
