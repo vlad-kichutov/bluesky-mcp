@@ -106,7 +106,8 @@ def load_settings(environ: Mapping[str, str]) -> Settings:
         raise ConfigError(
             "missing required environment variable(s): "
             + ", ".join(missing)
-            + ". See .env.example."
+            + ". See Configuration in the README: "
+            "https://github.com/vlad-kichutov/bluesky-mcp#configuration"
         )
 
     try:

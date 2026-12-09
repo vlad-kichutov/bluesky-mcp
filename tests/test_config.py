@@ -53,8 +53,11 @@ def test_empty_optional_values_use_defaults() -> None:
 @pytest.mark.parametrize("missing", ["BLUESKY_HANDLE", "BLUESKY_APP_PASSWORD"])
 def test_missing_required(missing: str) -> None:
     env = {k: v for k, v in FAKE_ENV.items() if k != missing}
-    with pytest.raises(ConfigError, match=missing):
+    with pytest.raises(ConfigError, match=missing) as exc:
         load_settings(env)
+    # Installed with uvx there is no .env.example: point at the README instead.
+    assert "README" in str(exc.value)
+    assert ".env.example" not in str(exc.value)
 
 
 @pytest.mark.parametrize(
