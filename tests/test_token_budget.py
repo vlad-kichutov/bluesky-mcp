@@ -16,10 +16,12 @@ from bluesky_mcp.config import Mode, Settings
 from bluesky_mcp.server import INSTRUCTIONS, build_server
 from tests.fakes import FakeBluesky
 
-TOTAL_CHAR_BUDGET = 9_000
-"""All 13 tools plus instructions; about 3,900 tokens."""
+TOTAL_CHAR_BUDGET = 10_000
+"""All 13 tools plus instructions; about 4,300 tokens."""
 TOOL_CHAR_BUDGET = 1_800
-"""Any single tool."""
+"""Any single tool, except the ones below."""
+LARGE_TOOLS = {"prepare_post": 2_800}
+"""prepare_post carries attachments, reply and quote settings: about 1,200 tokens."""
 
 
 async def model_visible_tools(settings: Settings) -> dict[str, str]:
@@ -38,6 +40,7 @@ async def model_visible_tools(settings: Settings) -> dict[str, str]:
 async def test_tool_definitions_fit_the_budget(settings: Settings) -> None:
     tools = await model_visible_tools(settings)
     for name, rendered in tools.items():
-        assert len(rendered) <= TOOL_CHAR_BUDGET, f"{name}: {len(rendered)} characters"
+        budget = LARGE_TOOLS.get(name, TOOL_CHAR_BUDGET)
+        assert len(rendered) <= budget, f"{name}: {len(rendered)} characters"
     total = sum(map(len, tools.values())) + len(INSTRUCTIONS)
     assert total <= TOTAL_CHAR_BUDGET, f"tools + instructions: {total} characters"

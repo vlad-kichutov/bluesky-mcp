@@ -17,8 +17,8 @@ from tests.test_token_budget import model_visible_tools
 
 async def test_task_file_is_consistent(settings: Settings) -> None:
     tasks = load_tasks()
-    assert len(tasks) == 40
-    assert len({t.id for t in tasks}) == 40
+    assert len(tasks) == 46
+    assert len({t.id for t in tasks}) == 46
     assert sum(t.split == "test" for t in tasks) == 10
     assert {t.scenario for t in tasks} == {"S1", "S2", "S3", "S4", "S5", "S6", "S7"}
     schemas = {
@@ -102,7 +102,7 @@ def test_report_table_and_readme(tmp_path: Path) -> None:
         "summary": {"all": {"tool": 0.9, "args": 0.8, "trials": 120}},
     }
     markdown = table([result])
-    assert "| baseline | m | - | 90% | 80% | 2,500 tokens |" in markdown
+    assert "| baseline | m | 40 | - | 90% | 80% | 2,500 tokens |" in markdown
     readme = tmp_path / "README.md"
     readme.write_text(f"intro\n{START}\nold\n{END}\nrest\n")
     write_readme(markdown, readme)

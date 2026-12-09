@@ -48,6 +48,8 @@ class Settings(BaseModel):
     require_confirmation: bool = False
     audit_log: Path | None = None
     log_level: LogLevel = "INFO"
+    media_dir: Path | None = None
+    require_alt: bool = True
 
     @field_validator("handle", mode="before")
     @classmethod
@@ -69,6 +71,18 @@ class Settings(BaseModel):
             )
         return value
 
+    @field_validator("media_dir", mode="after")
+    @classmethod
+    def _check_media_dir(cls, value: Path | None) -> Path | None:
+        if value is None:
+            return None
+        value = value.expanduser()
+        if not value.is_absolute():
+            raise ValueError("must be an absolute path to a folder")
+        if not value.is_dir():
+            raise ValueError("must be an existing folder")
+        return value
+
     @field_validator("mode", mode="before")
     @classmethod
     def _normalize_mode(cls, value: object) -> object:
@@ -83,6 +97,8 @@ _FIELDS: dict[str, str] = {
     "require_confirmation": "REQUIRE_CONFIRMATION",
     "audit_log": "AUDIT_LOG",
     "log_level": "LOG_LEVEL",
+    "media_dir": "MEDIA_DIR",
+    "require_alt": "REQUIRE_ALT",
 }
 
 _REQUIRED = ("handle", "app_password")

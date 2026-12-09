@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `prepare_post` attaches images (up to 4 per post) and videos from
+  `BLUESKY_MEDIA_DIR` with alt text, link cards, and media to quote posts. Images
+  are re-encoded without EXIF or GPS data and fitted to Bluesky's limits.
+- `prepare_post` sets who can reply, turns off quoting, and adds content
+  warnings. Gates are written in the same commit as the post.
+- `BLUESKY_MEDIA_DIR` and `BLUESKY_REQUIRE_ALT` settings.
+
+### Changed
+
+- Posts are written with `applyWrites`, so a post and its reply and quote
+  settings land together. The write budget counts these settings as records.
+
 ## [0.1.0] - 2026-12-09
 
 First release.

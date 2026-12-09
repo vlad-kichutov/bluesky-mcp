@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from datetime import datetime
 
+from bluesky_mcp.media import human_size
 from bluesky_mcp.models import (
     Author,
     Embed,
@@ -19,6 +20,7 @@ from bluesky_mcp.models import (
     Post,
     PostPreview,
     PostsResult,
+    PreviewPart,
     Profile,
     ProfileResult,
     PublishResult,
@@ -201,7 +203,7 @@ def _facet(f: Facet) -> str:
     return f"#{f.value}" if f.type == "tag" else f.value
 
 
-QUOTE_MARK = "\u2502 "  # "│ ": every quoted line starts with it, so text cannot pose as UI
+QUOTE_MARK = "│ "  # "│ ": every quoted line starts with it, so text cannot pose as UI
 
 
 def quoted(text: str) -> str:
@@ -226,13 +228,69 @@ def quoted(text: str) -> str:
     return "\n".join(lines)
 
 
-def draft_parts(texts: list[str]) -> str:
-    """The exact text of each part, as shown to the user for confirmation."""
-    if len(texts) == 1:
-        return quoted(texts[0])
-    return "\n\n".join(
-        f"--- post {i}/{len(texts)} ---\n{quoted(t)}" for i, t in enumerate(texts, 1)
-    )
+_REPLY_RULES = {
+    "mentioned": "people you mention",
+    "following": "people you follow",
+    "followers": "your followers",
+}
+
+
+def post_settings(p: PostPreview) -> list[str]:
+    """Reply, quote and label settings of a draft, one line each."""
+    lines: list[str] = []
+    if p.reply_rules is not None:
+        who = (
+            "nobody"
+            if p.reply_rules == ["nobody"]
+            else ", ".join(_REPLY_RULES[r] for r in p.reply_rules if r != "nobody")
+        )
+        lines.append(f"Who can reply: {who}")
+    if not p.allow_quotes:
+        lines.append("Quoting: turned off")
+    if p.labels:
+        lines.append(f"Content warnings: {', '.join(p.labels)}")
+    return lines
+
+
+def attachments(part: PreviewPart, *, confirm: bool = False) -> list[str]:
+    """One block per attached file or card. ``confirm`` quotes the alt text for
+    the confirmation question, like the post text."""
+
+    def alt(text: str) -> str:
+        if not text:
+            return "  alt: (none)"
+        return "  alt:\n" + quoted(text) if confirm else f"  alt: {text}"
+
+    lines: list[str] = []
+    for n, img in enumerate(part.images, 1):
+        notes = f"; {', '.join(img.notes)}" if img.notes else ""
+        lines.append(
+            f"[image {n}/{len(part.images)}: {img.path}, {img.width}x{img.height}, "
+            f"{human_size(img.size)}{notes}]"
+        )
+        lines.append(alt(img.alt))
+    if part.video is not None:
+        v = part.video
+        lines.append(f"[video: {v.path}, {v.mime}, {human_size(v.size)}]")
+        lines.append(alt(v.alt))
+    if part.link_card is not None:
+        c = part.link_card
+        thumb = f", thumbnail {c.thumb.path}" if c.thumb else ""
+        lines.append(f"[link card: {c.url}{thumb}]")
+        card_text = c.title + (f"\n{c.description}" if c.description else "")
+        lines.append(quoted(card_text) if confirm else f"  {c.title} | {c.description}")
+    return lines
+
+
+def draft_parts(parts: list[PreviewPart]) -> str:
+    """The exact text and attachments of each part, for the user to confirm."""
+
+    def body(part: PreviewPart) -> str:
+        return "\n".join([quoted(part.text), *attachments(part, confirm=True)])
+
+    if len(parts) == 1:
+        return body(parts[0])
+    return "\n\n".join(f"--- post {i}/{len(parts)} ---\n{body(p)}" for i, p in enumerate(parts, 1))
 
 
 def preview(p: PostPreview) -> str:
@@ -244,12 +302,16 @@ def preview(p: PostPreview) -> str:
         lines.append(f"Quotes: {p.quote}")
     if p.langs:
         lines.append(f"Languages: {', '.join(p.langs)}")
+    lines.extend(post_settings(p))
+    if p.records > len(p.parts):
+        lines.append(f"Writes used: {p.records} (posts plus reply and quote settings)")
     for i, part in enumerate(p.parts, 1):
         lines.append("")
         lines.append(f"--- post {i}/{len(p.parts)} ({part.graphemes}/300 characters) ---")
         lines.append(part.text)
         if part.facets:
             lines.append(f"[clickable: {', '.join(_facet(f) for f in part.facets)}]")
+        lines.extend(attachments(part))
     if p.warnings:
         lines.append("")
         lines.append("Warnings:")

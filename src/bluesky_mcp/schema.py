@@ -18,7 +18,16 @@ _NULL = {"type": "null"}
 
 
 def compact_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
-    """A copy of ``schema`` without auto-generated titles and nullable wrappers."""
+    """A copy of ``schema`` without auto-generated titles and nullable wrappers,
+    in the parameters and in nested models (``$defs``)."""
+    compact = _compact_object(schema)
+    defs = cast(dict[str, dict[str, Any]], schema.get("$defs", {}))
+    if defs:
+        compact["$defs"] = {name: _compact_object(d) for name, d in defs.items()}
+    return compact
+
+
+def _compact_object(schema: dict[str, Any]) -> dict[str, Any]:
     compact = {k: v for k, v in schema.items() if k != "title"}
     properties = cast(dict[str, dict[str, Any]], schema.get("properties", {}))
     compact["properties"] = {name: _compact_property(p) for name, p in properties.items()}

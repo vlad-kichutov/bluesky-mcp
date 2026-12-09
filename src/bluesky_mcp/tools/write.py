@@ -12,6 +12,7 @@ Safety is enforced here, on the server, whatever the model or client does:
 No ``from __future__ import annotations``: see ``tools/read.py``.
 """
 
+import asyncio
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from typing import Annotated, Any, Literal, TypeVar, cast
@@ -26,7 +27,7 @@ from mcp.server.mcpserver import (
 )
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, ToolAnnotations
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from bluesky_mcp import render
 from bluesky_mcp.bluesky import (
@@ -37,16 +38,32 @@ from bluesky_mcp.bluesky import (
     detect_facets,
 )
 from bluesky_mcp.compose import MAX_PARTS, graphemes, split_text, utf8_len
+from bluesky_mcp.media import (
+    ALT_MAX_GRAPHEMES,
+    MAX_IMAGES_PER_POST,
+    MediaConfig,
+    MediaError,
+    MediaFile,
+    ProcessedImage,
+    load_image,
+    load_media,
+    load_video,
+)
 from bluesky_mcp.models import (
     ActorInfo,
+    ContentLabel,
     Draft,
+    DraftImage,
+    DraftLinkCard,
     DraftPost,
+    DraftVideo,
     Facet,
     PostInfo,
     PostPreview,
     PreviewPart,
     PublishedPost,
     PublishResult,
+    ReplyRule,
     StrongRef,
     WriteAction,
     WriteResult,
@@ -98,6 +115,34 @@ ActorArg = Annotated[
 LangCode = Annotated[str, Field(pattern=r"^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*$")]
 
 
+# --- attachments ------------------------------------------------------------------
+
+LINK_TITLE_MAX = 300
+LINK_DESCRIPTION_MAX = 1000
+
+
+class MediaArg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1, max_length=1024, description="File in BLUESKY_MEDIA_DIR.")
+    alt: str = Field(
+        default="", max_length=10_000, description="What it shows, for people who cannot see it."
+    )
+    post: int = Field(default=1, ge=1, le=MAX_PARTS, description="Thread post; 1 is the first.")
+
+
+class LinkCardArg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(pattern=r"^https?://[^\s/]+\S*$", max_length=2048)
+    title: str = Field(min_length=1, max_length=2000)
+    description: str = Field(default="", max_length=5000)
+    thumb: str | None = Field(
+        default=None, max_length=1024, description="Image file in BLUESKY_MEDIA_DIR."
+    )
+    post: int = Field(default=1, ge=1, le=MAX_PARTS, description="Thread post; 1 is the first.")
+
+
 # --- confirmation -----------------------------------------------------------------
 
 
@@ -138,9 +183,15 @@ def _excerpt(info: PostInfo) -> str:
 
 
 def register_write_tools(  # noqa: PLR0915
-    server: MCPServer, client: BlueskyClient, safety: WriteSafety, *, full: bool
+    server: MCPServer,
+    client: BlueskyClient,
+    safety: WriteSafety,
+    *,
+    full: bool,
+    media: MediaConfig | None = None,
 ) -> None:
     """Register the write tools: always the safe ones, the destructive ones if ``full``."""
+    media = media or MediaConfig()
 
     def ask(ctx: Context, message: str, *, dangerous: bool) -> Ask:
         if not (dangerous or safety.require_confirmation):
@@ -282,6 +333,134 @@ def register_write_tools(  # noqa: PLR0915
                 facets.append(facet.model_copy(update={"value": did}))
         return facets
 
+    def clean_alt(alt: str, what: str) -> str:
+        cleaned = strip_invisible(alt).strip()
+        if not cleaned and media.require_alt:
+            raise MediaError(
+                f"{what} has no alt text. Describe what it shows in alt: people using "
+                "screen readers depend on it (BLUESKY_REQUIRE_ALT=false allows posting "
+                "without it)."
+            )
+        if graphemes(cleaned) > ALT_MAX_GRAPHEMES:
+            raise MediaError(f"The alt text of {what} is over {ALT_MAX_GRAPHEMES} characters.")
+        return cleaned
+
+    async def draft_image(path: str, alt: str | None) -> DraftImage:
+        """``alt=None`` for a card thumbnail, which has no alt text."""
+        source, image = await asyncio.to_thread(load_image, media, path)
+        return _draft_image(source, image, "" if alt is None else clean_alt(alt, repr(source.path)))
+
+    async def draft_card(card: LinkCardArg) -> DraftLinkCard:
+        title = strip_invisible(card.title).strip()
+        description = strip_invisible(card.description).strip()
+        if not title:
+            raise InvalidArgumentError("The link card needs a title.")
+        if graphemes(title) > LINK_TITLE_MAX:
+            raise InvalidArgumentError(f"The link card title is over {LINK_TITLE_MAX} characters.")
+        if graphemes(description) > LINK_DESCRIPTION_MAX:
+            raise InvalidArgumentError(
+                f"The link card description is over {LINK_DESCRIPTION_MAX} characters."
+            )
+        if strip_invisible(card.url) != card.url:
+            raise InvalidArgumentError("The link card URL has invisible or control characters.")
+        thumb = await draft_image(card.thumb, None) if card.thumb else None
+        return DraftLinkCard(url=card.url, title=title, description=description, thumb=thumb)
+
+    async def attach(
+        drafts: list[DraftPost], files: list[MediaArg], link_card: LinkCardArg | None
+    ) -> list[DraftPost]:
+        n = len(drafts)
+
+        def index(post: int, what: str) -> int:
+            if post > n:
+                raise InvalidArgumentError(
+                    f"{what} is attached to post {post}, but the draft has {n} post(s)."
+                )
+            return post - 1
+
+        per_post: dict[int, list[DraftImage]] = {}
+        videos: dict[int, list[DraftVideo]] = {}
+        for arg in files:
+            i = index(arg.post, repr(arg.path))
+            source, loaded = await asyncio.to_thread(load_media, media, arg.path)
+            alt = clean_alt(arg.alt, repr(source.path))
+            if isinstance(loaded, str):
+                videos.setdefault(i, []).append(
+                    DraftVideo(
+                        path=source.path,
+                        sha256=source.sha256,
+                        alt=alt,
+                        mime=loaded,
+                        size=len(source.data),
+                    )
+                )
+            else:
+                per_post.setdefault(i, []).append(_draft_image(source, loaded, alt))
+        cards: dict[int, DraftLinkCard] = {}
+        if link_card is not None:
+            cards[index(link_card.post, "The link card")] = await draft_card(link_card)
+
+        attached: list[DraftPost] = []
+        for i, draft in enumerate(drafts):
+            post_images = per_post.get(i, [])
+            if len(post_images) > MAX_IMAGES_PER_POST:
+                raise InvalidArgumentError(
+                    f"Post {i + 1} has {len(post_images)} images; the limit is "
+                    f"{MAX_IMAGES_PER_POST} per post."
+                )
+            if len(videos.get(i, [])) > 1:
+                raise InvalidArgumentError(f"Post {i + 1} has more than one video; the limit is 1.")
+            if sum((bool(post_images), i in videos, i in cards)) > 1:
+                raise InvalidArgumentError(
+                    f"Post {i + 1} has more than one kind of attachment; a post can carry "
+                    "images, a video or a link card, not several."
+                )
+            attached.append(
+                draft.model_copy(
+                    update={
+                        "images": post_images,
+                        "video": videos[i][0] if i in videos else None,
+                        "link_card": cards.get(i),
+                    }
+                )
+            )
+        return attached
+
+    async def verify_media(draft: Draft) -> dict[str, bytes]:
+        """Re-read every attached file, check it is what the preview showed, and
+        return the bytes to upload, keyed by ``sha256``."""
+        files: dict[str, bytes] = {}
+
+        def changed(path: str) -> PreviewError:
+            return PreviewError(
+                f"{path!r} changed after the preview, so nothing was published. Call "
+                "prepare_post again and show the user the new preview."
+            )
+
+        async def image(expected: DraftImage) -> None:
+            try:
+                source, processed = await asyncio.to_thread(load_image, media, expected.path)
+            except MediaError as exc:
+                raise PreviewError(f"{exc} Nothing was published.") from None
+            if (source.sha256, processed.sha256) != (expected.source_sha256, expected.sha256):
+                raise changed(expected.path)
+            files[expected.sha256] = processed.data
+
+        for part in draft.parts:
+            for img in part.images:
+                await image(img)
+            if part.link_card is not None and part.link_card.thumb is not None:
+                await image(part.link_card.thumb)
+            if part.video is not None:
+                try:
+                    source, _ = await asyncio.to_thread(load_video, media, part.video.path)
+                except MediaError as exc:
+                    raise PreviewError(f"{exc} Nothing was published.") from None
+                if source.sha256 != part.video.sha256:
+                    raise changed(part.video.path)
+                files[part.video.sha256] = source.data
+        return files
+
     @server.tool(title="Prepare post", annotations=PREPARE)
     async def prepare_post(
         text: Annotated[
@@ -309,6 +488,27 @@ def register_write_tools(  # noqa: PLR0915
         langs: Annotated[
             list[LangCode] | None,
             Field(max_length=3, description='Post languages, e.g. ["en"].'),
+        ] = None,
+        media: Annotated[
+            list[MediaArg] | None,
+            Field(
+                max_length=20,
+                description="Image or video files with alt text: up to 4 images or 1 video a post.",
+            ),
+        ] = None,
+        link_card: Annotated[
+            LinkCardArg | None, Field(description="Link preview card, shown as given.")
+        ] = None,
+        who_can_reply: Annotated[
+            list[ReplyRule] | None,
+            Field(max_length=3, description="New threads only; omit to let everyone reply."),
+        ] = None,
+        allow_quotes: Annotated[
+            bool, Field(description="False stops others from quoting these posts.")
+        ] = True,
+        content_labels: Annotated[
+            list[ContentLabel] | None,
+            Field(max_length=4, description="Warnings for adult or graphic content."),
         ] = None,
     ) -> Annotated[CallToolResult, PostPreview]:
         """Prepare a post, thread, reply or quote and return a preview to show the user; publishes nothing."""  # noqa: E501
@@ -340,10 +540,25 @@ def register_write_tools(  # noqa: PLR0915
                     f"That makes {len(texts)} posts; a thread can have at most {MAX_PARTS}."
                 )
 
+            rules: list[ReplyRule] | None = None
+            if who_can_reply is not None:
+                rules = list(dict.fromkeys(who_can_reply))
+                if not rules or ("nobody" in rules and len(rules) > 1):
+                    raise InvalidArgumentError(
+                        'who_can_reply is ["nobody"], or any of "mentioned", "following", '
+                        '"followers"; omit it to let everyone reply.'
+                    )
+                if reply_to is not None:
+                    raise InvalidArgumentError(
+                        "who_can_reply works only for new threads, not for a reply in "
+                        "someone else's thread."
+                    )
+
             handles: dict[str, str | None] = {}
             drafts = [
                 DraftPost(text=t, facets=await build_facets(t, handles, warnings)) for t in texts
             ]
+            drafts = await attach(drafts, media or [], link_card)
 
             reply_info = quote_info = None
             parent = root = quoted = None
@@ -356,8 +571,16 @@ def register_write_tools(  # noqa: PLR0915
                 quoted = StrongRef(uri=quote_info.uri, cid=quote_info.cid)
 
             unique_langs = list(dict.fromkeys(lang.lower() for lang in langs)) if langs else None
+            labels = sorted(set(content_labels)) if content_labels else None
             draft = Draft(
-                parts=drafts, reply_root=root, reply_parent=parent, quote=quoted, langs=unique_langs
+                parts=drafts,
+                reply_root=root,
+                reply_parent=parent,
+                quote=quoted,
+                langs=unique_langs,
+                labels=labels,
+                reply_rules=rules,
+                allow_quotes=allow_quotes,
             )
             preview = PostPreview(
                 preview_id=preview_id_of(draft),
@@ -368,12 +591,19 @@ def register_write_tools(  # noqa: PLR0915
                         graphemes=graphemes(d.text),
                         bytes=utf8_len(d.text),
                         facets=d.facets,
+                        images=d.images,
+                        video=d.video,
+                        link_card=d.link_card,
                     )
                     for d in drafts
                 ],
                 reply_to=reply_info.url if reply_info else None,
                 quote=quote_info.url if quote_info else None,
                 langs=unique_langs,
+                labels=labels,
+                reply_rules=rules,
+                allow_quotes=allow_quotes,
+                records=draft.records(),
                 warnings=list(dict.fromkeys(warnings)),
             )
             safety.previews.put(draft, preview)
@@ -397,8 +627,9 @@ def register_write_tools(  # noqa: PLR0915
             lines.append(f"Quoting: {p.quote}")
         if p.langs:
             lines.append(f"Languages: {', '.join(p.langs)}")
+        lines.extend(render.post_settings(p))
         lines.append("")
-        lines.append(render.draft_parts([part.text for part in p.parts]))
+        lines.append(render.draft_parts(p.parts))
         return ask(ctx, "\n".join(lines), dangerous=True)
 
     @server.tool(
@@ -423,8 +654,10 @@ def register_write_tools(  # noqa: PLR0915
                 stored = safety.previews.peek(preview_id)
                 check(answer, dangerous=True)
                 draft = stored.draft
-                safety.budget.reserve(len(draft.parts))
+                files = await verify_media(draft)
+                safety.budget.reserve(draft.records())
                 safety.previews.take(preview_id)
+            per_post = _records_per_post(draft)
 
             published: list[StrongRef] = []
             for i, part in enumerate(draft.parts):
@@ -440,9 +673,13 @@ def register_write_tools(  # noqa: PLR0915
                             reply_parent=draft.reply_parent if first else published[-1],
                             quote=draft.quote if first else None,
                             langs=draft.langs,
+                            labels=draft.labels,
+                            reply_rules=draft.reply_rules if first else None,
+                            allow_quotes=draft.allow_quotes,
+                            media=files,
                         )
                 except BaseException as exc:
-                    safety.budget.refund(len(draft.parts) - i - 1)
+                    safety.budget.refund(sum(per_post[i + 1 :]))
                     if not published or not isinstance(exc, Exception):
                         raise  # nothing to report yet, or cancelled: nobody is listening
                     reason = str(exc) if isinstance(exc, BlueskyError) else "unexpected error."
@@ -628,3 +865,30 @@ def register_write_tools(  # noqa: PLR0915
 
 def _post_url(uri: str) -> str:
     return post_web_url(uri, parse_post(uri).repo)
+
+
+def _records_per_post(draft: Draft) -> list[int]:
+    """Budget each post of a draft uses: the post and the gates written with it."""
+    counts: list[int] = []
+    for i in range(len(draft.parts)):
+        n = 1
+        if i == 0 and draft.reply_rules is not None and draft.reply_parent is None:
+            n += 1
+        if not draft.allow_quotes:
+            n += 1
+        counts.append(n)
+    return counts
+
+
+def _draft_image(source: MediaFile, image: ProcessedImage, alt: str) -> DraftImage:
+    return DraftImage(
+        path=source.path,
+        source_sha256=source.sha256,
+        sha256=image.sha256,
+        alt=alt,
+        mime=image.mime,
+        width=image.width,
+        height=image.height,
+        size=len(image.data),
+        notes=image.notes,
+    )

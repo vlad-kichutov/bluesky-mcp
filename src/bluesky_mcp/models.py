@@ -213,11 +213,51 @@ class StrongRef(_Model):
     cid: str
 
 
+ReplyRule = Literal["nobody", "mentioned", "following", "followers"]
+"""Who may reply to a new thread; ``nobody`` excludes the others."""
+ContentLabel = Literal["sexual", "nudity", "porn", "graphic-media"]
+"""Self-labels for adult or graphic content."""
+
+
+class DraftImage(_Model):
+    """An image as it will be uploaded: the processed file, not the original."""
+
+    path: str = Field(description="File path relative to the media folder.")
+    source_sha256: str = Field(description="SHA-256 of the file on disk when previewed.")
+    sha256: str = Field(description="SHA-256 of the processed image that will be uploaded.")
+    alt: str = Field(description="Alt text, exactly as it will be published.")
+    mime: str
+    width: int
+    height: int
+    size: int = Field(description="Bytes of the processed image.")
+    notes: list[str] = Field(default_factory=list[str], description="What processing changed.")
+
+
+class DraftVideo(_Model):
+    path: str = Field(description="File path relative to the media folder.")
+    sha256: str = Field(description="SHA-256 of the file; it is uploaded unchanged.")
+    alt: str
+    mime: str
+    size: int
+
+
+class DraftLinkCard(_Model):
+    """A link preview card (external embed)."""
+
+    url: str
+    title: str
+    description: str = ""
+    thumb: DraftImage | None = None
+
+
 class DraftPost(_Model):
-    """One post ready to be written: final text and its facets."""
+    """One post ready to be written: final text, facets and attachments."""
 
     text: str
     facets: list[Facet] = Field(default_factory=list[Facet])
+    images: list[DraftImage] = Field(default_factory=list[DraftImage])
+    video: DraftVideo | None = None
+    link_card: DraftLinkCard | None = None
 
 
 class Draft(_Model):
@@ -228,6 +268,18 @@ class Draft(_Model):
     reply_parent: StrongRef | None = None
     quote: StrongRef | None = None
     langs: list[str] | None = None
+    labels: list[ContentLabel] | None = None
+    reply_rules: list[ReplyRule] | None = None
+    allow_quotes: bool = True
+
+    def records(self) -> int:
+        """Records written on publish: posts, a thread gate and post gates."""
+        gates = 0
+        if self.reply_rules is not None and self.reply_parent is None:
+            gates += 1  # one thread gate, on the first post
+        if not self.allow_quotes:
+            gates += len(self.parts)  # one post gate per post
+        return len(self.parts) + gates
 
 
 class PostInfo(_Model):
@@ -256,6 +308,9 @@ class PreviewPart(_Model):
     graphemes: int = Field(description="Length in graphemes (Bluesky limit: 300).")
     bytes: int = Field(description="Length in UTF-8 bytes (Bluesky limit: 3000).")
     facets: list[Facet] = Field(default_factory=list[Facet])
+    images: list[DraftImage] = Field(default_factory=list[DraftImage])
+    video: DraftVideo | None = None
+    link_card: DraftLinkCard | None = None
 
 
 class PostPreview(_Model):
@@ -265,6 +320,12 @@ class PostPreview(_Model):
     reply_to: str | None = Field(default=None, description="bsky.app URL of the post replied to.")
     quote: str | None = Field(default=None, description="bsky.app URL of the quoted post.")
     langs: list[str] | None = None
+    labels: list[ContentLabel] | None = None
+    reply_rules: list[ReplyRule] | None = Field(
+        default=None, description="Who may reply; null means everyone."
+    )
+    allow_quotes: bool = True
+    records: int = Field(default=1, description="Writes this will use from the hourly budget.")
     warnings: list[str] = Field(default_factory=list[str])
 
 

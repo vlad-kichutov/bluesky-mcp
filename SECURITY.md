@@ -18,6 +18,7 @@ not in public issues. You should get an answer within a week.
 | T3 | Secret leaks | The app password or session token ends up in logs, errors or stdout. |
 | T4 | Runaway writes | An agent loop likes 500 posts and Bluesky limits the account. |
 | T5 | Malformed input | Broken URIs, over-long text. |
+| T6 | File exfiltration and hostile files | The model is told to attach `~/.ssh/id_ed25519`, or a "photo" is a decompression bomb or carries the user's GPS location. |
 
 ## Measures
 
@@ -30,7 +31,9 @@ All of these are enforced by the server. Tool annotations (`readOnlyHint`,
    registered cannot be called, whatever the model is told.
 2. **Preview → commit** (T1, T2). `publish_post` takes no text, only a
    `preview_id` from `prepare_post`. The id is the SHA-256 of exactly what will be
-   written (every post of a thread, facets, reply and quote targets). It is kept in
+   written (every post of a thread, facets, reply and quote targets, attachments
+   with the SHA-256 of each file and its alt text, reply and quote settings,
+   content labels). It is kept in
    process memory, valid for 10 minutes and usable once. Content cannot be changed
    between preview and publish.
 3. **Confirmation by the user** (T1, T2). If the client supports MCP elicitation,
@@ -77,8 +80,19 @@ All of these are enforced by the server. Tool annotations (`readOnlyHint`,
    written to it.
 9. **Validation** (T5). AT-URIs, DIDs, handles and bsky.app URLs are parsed
    strictly; text is limited to 300 graphemes and 3000 bytes per post. The server
-   never fetches external URLs, so it has no SSRF surface (link preview cards are
-   not generated).
+   never fetches external URLs, so it has no SSRF surface (link cards are built
+   from the title and description the user approves, not fetched).
+10. **Attachments** (T6). Files are read only from `BLUESKY_MEDIA_DIR`; attachments
+    are off when it is unset. A path must stay inside the folder: `..`, symlinks
+    (at any level below the folder), devices and pipes are refused, and the file
+    is opened with `O_NOFOLLOW`. Images are decoded by Pillow with only the JPEG,
+    PNG, WebP and GIF decoders enabled, refused above 50 megapixels before
+    decoding, and always re-encoded, which drops EXIF, GPS and XMP metadata.
+    Videos (MP4, MOV, WebM, MPEG, up to 100 MB) are recognized by their first
+    bytes, not their name, and uploaded unchanged. At publish time every file is
+    read again and must hash to what the preview showed, before anything is
+    written. The confirmation lists each file with its alt text, quoted like the
+    post text.
 
 ## Confirmation support by client
 

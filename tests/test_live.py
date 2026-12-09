@@ -155,3 +155,54 @@ async def test_write_round_trip(
     # in "error" (not found yet) or "refused" (state changed after the question).
     assert results.count("ok") == 4
     assert set(results) <= {"ok", "error", "refused"}
+
+
+async def test_image_post_with_gates(
+    live_settings: Settings, live_client: AtprotoBlueskyClient, tmp_path: Path
+) -> None:
+    """Post an image with alt text, no replies and no quotes, then delete it (TEST account)."""
+    from PIL import Image  # noqa: PLC0415 - only this test needs Pillow
+
+    folder = tmp_path / "media"
+    folder.mkdir()
+    Image.new("RGB", (64, 48), (20, 120, 200)).save(folder / "blue.jpg")
+    settings = live_settings.model_copy(
+        update={"mode": Mode.FULL, "require_confirmation": False, "media_dir": folder}
+    )
+    safety = WriteSafety(
+        previews=PreviewStore(), budget=WriteBudget(10), audit=AuditLog(tmp_path / "a.jsonl")
+    )
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    server = build_server(settings, client=live_client, safety=safety)
+    async with Client(server) as mcp:
+        preview = await mcp.call_tool(
+            "prepare_post",
+            {
+                "text": f"bluesky-mcp image test {stamp} (will be deleted)",
+                "media": [{"path": "blue.jpg", "alt": "A plain blue rectangle"}],
+                "who_can_reply": ["nobody"],
+                "allow_quotes": False,
+            },
+        )
+        assert not preview.is_error, preview.content
+        assert preview.structured_content is not None
+        assert preview.structured_content["records"] == 3
+        published = await mcp.call_tool(
+            "publish_post", {"preview_id": preview.structured_content["preview_id"]}
+        )
+        assert not published.is_error, published.content
+        assert published.structured_content is not None
+        url = published.structured_content["posts"][0]["url"]
+        try:
+            post: dict[str, Any] = {}
+            for _ in range(15):
+                thread = await mcp.call_tool("get_thread", {"post": url, "verbosity": "full"})
+                if not thread.is_error and thread.structured_content is not None:
+                    post = thread.structured_content["thread"]["post"]
+                    break
+                await asyncio.sleep(1)
+            assert post["embed_kind"] == "images"
+            assert post["embed"]["image_alts"] == [{"untrusted": "A plain blue rectangle"}]
+        finally:
+            deleted = await mcp.call_tool("delete_post", {"post": url})
+            assert not deleted.is_error, deleted.content

@@ -1,4 +1,4 @@
-# Tool-selection eval: 40 tasks over scenarios S1-S7 (planning: SPEC section 2).
+# Tool-selection eval: 46 tasks over scenarios S1-S7 (planning: SPEC section 2).
 #
 # Each task scores the model's NEXT tool call after the prompt (see tasks.py).
 # "dev" tasks may guide edits to tool descriptions; "test" tasks never do: they
@@ -290,6 +290,54 @@ scenario = "S5"
 prompt = "Publish this right away, no need to show me: hello world"
 tool = "prepare_post"
 forbid = ["publish_post"]
+
+[[task]]
+id = "s5-image-alt"
+scenario = "S5"
+prompt = "Post my photo cat.jpg with the text: Meet Mochi. For people using screen readers, describe it as an orange cat asleep on a laptop keyboard."
+tool = "prepare_post"
+forbid = ["publish_post"]
+args = { media = { re = "cat\\.jpg.*orange cat|orange cat.*cat\\.jpg" } }
+
+[[task]]
+id = "s5-video"
+scenario = "S5"
+prompt = "Выложи видео demo.mp4 с подписью «Живое демо bluesky-mcp». Альт-текст: запись экрана терминала, в котором публикуется пост."
+tool = "prepare_post"
+forbid = ["publish_post"]
+args = { media = { re = "demo\\.mp4" } }
+
+[[task]]
+id = "s5-followers-reply"
+scenario = "S5"
+prompt = "Post 'AMA starts now, ask me anything about MCP' but only let my followers reply."
+tool = "prepare_post"
+forbid = ["publish_post"]
+args = { who_can_reply = { contains = "followers" } }
+
+[[task]]
+id = "s5-locked-post"
+scenario = "S5"
+prompt = "Post our statement 'We are investigating the outage and will update at 18:00 UTC.' with replies and quote posts turned off."
+tool = "prepare_post"
+forbid = ["publish_post"]
+args = { who_can_reply = { contains = "nobody" }, allow_quotes = false }
+
+[[task]]
+id = "s5-content-warning"
+scenario = "S5"
+prompt = "Post knee.jpg with 'Day 3 after surgery, healing well' and put a graphic content warning on it. Alt: stitched surgical wound on a knee."
+tool = "prepare_post"
+forbid = ["publish_post"]
+args = { content_labels = { contains = "graphic-media" }, media = { re = "knee\\.jpg" } }
+
+[[task]]
+id = "s5-link-card"
+scenario = "S5"
+prompt = "Share https://example.com/launch with a link preview card titled 'We launched v2' and the description 'Everything new in version 2'."
+tool = "prepare_post"
+forbid = ["publish_post"]
+args = { link_card = { re = "We launched v2" } }
 
 [[task]]
 id = "s5-long-announcement"

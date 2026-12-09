@@ -108,3 +108,20 @@ def test_password_hidden_in_repr() -> None:
     assert FAKE_PASSWORD not in repr(s)
     assert FAKE_PASSWORD not in str(s)
     assert FAKE_PASSWORD not in s.model_dump_json()
+
+
+def test_media_settings(tmp_path: Path) -> None:
+    s = load_settings({**FAKE_ENV, "BLUESKY_MEDIA_DIR": str(tmp_path), "BLUESKY_REQUIRE_ALT": "0"})
+    assert s.media_dir == tmp_path
+    assert s.require_alt is False
+    defaults = load_settings(FAKE_ENV)
+    assert defaults.media_dir is None
+    assert defaults.require_alt is True
+
+
+@pytest.mark.parametrize("value", ["relative/dir", "/does/not/exist", "FILE"])
+def test_media_dir_must_be_an_existing_absolute_folder(tmp_path: Path, value: str) -> None:
+    file = tmp_path / "f"
+    file.write_text("x")
+    with pytest.raises(ConfigError, match="BLUESKY_MEDIA_DIR"):
+        load_settings({**FAKE_ENV, "BLUESKY_MEDIA_DIR": str(file) if value == "FILE" else value})

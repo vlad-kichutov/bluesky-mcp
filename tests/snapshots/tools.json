@@ -2495,7 +2495,93 @@
     },
     "description": "Prepare a post, thread, reply or quote and return a preview to show the user; publishes nothing.",
     "inputSchema": {
+      "$defs": {
+        "LinkCardArg": {
+          "additionalProperties": false,
+          "properties": {
+            "description": {
+              "default": "",
+              "maxLength": 5000,
+              "type": "string"
+            },
+            "post": {
+              "default": 1,
+              "description": "Thread post; 1 is the first.",
+              "maximum": 20,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "thumb": {
+              "description": "Image file in BLUESKY_MEDIA_DIR.",
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "url": {
+              "maxLength": 2048,
+              "pattern": "^https?://[^\\s/]+\\S*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title"
+          ],
+          "type": "object"
+        },
+        "MediaArg": {
+          "additionalProperties": false,
+          "properties": {
+            "alt": {
+              "default": "",
+              "description": "What it shows, for people who cannot see it.",
+              "maxLength": 10000,
+              "type": "string"
+            },
+            "path": {
+              "description": "File in BLUESKY_MEDIA_DIR.",
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            "post": {
+              "default": 1,
+              "description": "Thread post; 1 is the first.",
+              "maximum": 20,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        }
+      },
       "properties": {
+        "allow_quotes": {
+          "default": true,
+          "description": "False stops others from quoting these posts.",
+          "type": "boolean"
+        },
+        "content_labels": {
+          "description": "Warnings for adult or graphic content.",
+          "items": {
+            "enum": [
+              "sexual",
+              "nudity",
+              "porn",
+              "graphic-media"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
         "langs": {
           "description": "Post languages, e.g. [\"en\"].",
           "items": {
@@ -2503,6 +2589,18 @@
             "type": "string"
           },
           "maxItems": 3,
+          "type": "array"
+        },
+        "link_card": {
+          "$ref": "#/$defs/LinkCardArg",
+          "description": "Link preview card, shown as given."
+        },
+        "media": {
+          "description": "Image or video files with alt text: up to 4 images or 1 video a post.",
+          "items": {
+            "$ref": "#/$defs/MediaArg"
+          },
+          "maxItems": 20,
           "type": "array"
         },
         "parts": {
@@ -2528,6 +2626,20 @@
           "description": "Post text; longer than 300 characters is split into a thread.",
           "maxLength": 20000,
           "type": "string"
+        },
+        "who_can_reply": {
+          "description": "New threads only; omit to let everyone reply.",
+          "items": {
+            "enum": [
+              "nobody",
+              "mentioned",
+              "following",
+              "followers"
+            ],
+            "type": "string"
+          },
+          "maxItems": 3,
+          "type": "array"
         }
       },
       "type": "object"
@@ -2535,6 +2647,138 @@
     "name": "prepare_post",
     "outputSchema": {
       "$defs": {
+        "DraftImage": {
+          "description": "An image as it will be uploaded: the processed file, not the original.",
+          "properties": {
+            "alt": {
+              "description": "Alt text, exactly as it will be published.",
+              "title": "Alt",
+              "type": "string"
+            },
+            "height": {
+              "title": "Height",
+              "type": "integer"
+            },
+            "mime": {
+              "title": "Mime",
+              "type": "string"
+            },
+            "notes": {
+              "description": "What processing changed.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Notes",
+              "type": "array"
+            },
+            "path": {
+              "description": "File path relative to the media folder.",
+              "title": "Path",
+              "type": "string"
+            },
+            "sha256": {
+              "description": "SHA-256 of the processed image that will be uploaded.",
+              "title": "Sha256",
+              "type": "string"
+            },
+            "size": {
+              "description": "Bytes of the processed image.",
+              "title": "Size",
+              "type": "integer"
+            },
+            "source_sha256": {
+              "description": "SHA-256 of the file on disk when previewed.",
+              "title": "Source Sha256",
+              "type": "string"
+            },
+            "width": {
+              "title": "Width",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path",
+            "source_sha256",
+            "sha256",
+            "alt",
+            "mime",
+            "width",
+            "height",
+            "size"
+          ],
+          "title": "DraftImage",
+          "type": "object"
+        },
+        "DraftLinkCard": {
+          "description": "A link preview card (external embed).",
+          "properties": {
+            "description": {
+              "default": "",
+              "title": "Description",
+              "type": "string"
+            },
+            "thumb": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DraftImage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            },
+            "url": {
+              "title": "Url",
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title"
+          ],
+          "title": "DraftLinkCard",
+          "type": "object"
+        },
+        "DraftVideo": {
+          "properties": {
+            "alt": {
+              "title": "Alt",
+              "type": "string"
+            },
+            "mime": {
+              "title": "Mime",
+              "type": "string"
+            },
+            "path": {
+              "description": "File path relative to the media folder.",
+              "title": "Path",
+              "type": "string"
+            },
+            "sha256": {
+              "description": "SHA-256 of the file; it is uploaded unchanged.",
+              "title": "Sha256",
+              "type": "string"
+            },
+            "size": {
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path",
+            "sha256",
+            "alt",
+            "mime",
+            "size"
+          ],
+          "title": "DraftVideo",
+          "type": "object"
+        },
         "Facet": {
           "description": "A rich-text feature in a post: a clickable link, mention or hashtag.",
           "properties": {
@@ -2599,10 +2843,39 @@
               "title": "Graphemes",
               "type": "integer"
             },
+            "images": {
+              "items": {
+                "$ref": "#/$defs/DraftImage"
+              },
+              "title": "Images",
+              "type": "array"
+            },
+            "link_card": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DraftLinkCard"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "text": {
               "description": "Exact text that will be published.",
               "title": "Text",
               "type": "string"
+            },
+            "video": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DraftVideo"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -2615,10 +2888,36 @@
         }
       },
       "properties": {
+        "allow_quotes": {
+          "default": true,
+          "title": "Allow Quotes",
+          "type": "boolean"
+        },
         "expires_at": {
           "format": "date-time",
           "title": "Expires At",
           "type": "string"
+        },
+        "labels": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "sexual",
+                  "nudity",
+                  "porn",
+                  "graphic-media"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Labels"
         },
         "langs": {
           "anyOf": [
@@ -2660,6 +2959,34 @@
           "default": null,
           "description": "bsky.app URL of the quoted post.",
           "title": "Quote"
+        },
+        "records": {
+          "default": 1,
+          "description": "Writes this will use from the hourly budget.",
+          "title": "Records",
+          "type": "integer"
+        },
+        "reply_rules": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "nobody",
+                  "mentioned",
+                  "following",
+                  "followers"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Who may reply; null means everyone.",
+          "title": "Reply Rules"
         },
         "reply_to": {
           "anyOf": [

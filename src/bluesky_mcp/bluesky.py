@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+import secrets
+import time
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any, Protocol, TypeVar
 
@@ -30,6 +32,7 @@ from atproto.exceptions import (
     TokenRefreshError,
     UnauthorizedError,
 )
+from atproto_client.models.blob_ref import BlobRef
 from opentelemetry import trace
 from opentelemetry.trace import Span, SpanKind, StatusCode
 from pydantic import SecretStr
@@ -37,6 +40,7 @@ from pydantic import SecretStr
 from bluesky_mcp.models import (
     ActorInfo,
     Author,
+    ContentLabel,
     DraftPost,
     Embed,
     EmbedKind,
@@ -50,6 +54,7 @@ from bluesky_mcp.models import (
     PostsResult,
     Profile,
     QuotedPost,
+    ReplyRule,
     SearchResult,
     StrongRef,
     ThreadNode,
@@ -159,7 +164,18 @@ class BlueskyClient(Protocol):
         reply_parent: StrongRef | None,
         quote: StrongRef | None,
         langs: list[str] | None,
-    ) -> StrongRef: ...
+        labels: list[ContentLabel] | None = None,
+        reply_rules: list[ReplyRule] | None = None,
+        allow_quotes: bool = True,
+        media: Mapping[str, bytes] | None = None,
+    ) -> StrongRef:
+        """Write one post, with its thread gate and post gate in the same commit.
+
+        ``media`` maps the ``sha256`` of each attachment (image, video, card
+        thumbnail) to the bytes to upload. ``reply_rules`` applies only to a new
+        thread (no ``reply_parent``).
+        """
+        ...
 
     async def like(self, post: StrongRef) -> str: ...
 
@@ -524,32 +540,139 @@ class AtprotoBlueskyClient:
         reply_parent: StrongRef | None,
         quote: StrongRef | None,
         langs: list[str] | None,
+        labels: list[ContentLabel] | None = None,
+        reply_rules: list[ReplyRule] | None = None,
+        allow_quotes: bool = True,
+        media: Mapping[str, bytes] | None = None,
     ) -> StrongRef:
         reply_to = None
         if reply_parent is not None:
             reply_to = models.AppBskyFeedPost.ReplyRef(
                 parent=_strong_ref(reply_parent), root=_strong_ref(reply_root or reply_parent)
             )
-        embed = models.AppBskyEmbedRecord.Main(record=_strong_ref(quote)) if quote else None
-        facets = [_atproto_facet(f) for f in post.facets] or None
+        files = media or {}
+        uploaded: dict[str, BlobRef] = {}
 
-        def send(c: AsyncClient) -> Awaitable[models.AppBskyFeedPost.CreateRecordResponse]:
+        async def blob(sha256: str) -> BlobRef:
+            if sha256 not in uploaded:
+                data = files[sha256]
+                # Blobs are content-addressed, so retrying an upload is safe.
+                response = await self._call("upload_blob", lambda c: c.upload_blob(data))
+                uploaded[sha256] = response.blob
+            return uploaded[sha256]
+
+        attachment = await self._media_embed(post, blob)
+        record_embed = models.AppBskyEmbedRecord.Main(record=_strong_ref(quote)) if quote else None
+        embed: (
+            _MediaEmbed
+            | models.AppBskyEmbedRecord.Main
+            | models.AppBskyEmbedRecordWithMedia.Main
+            | None
+        ) = record_embed or attachment
+        if record_embed is not None and attachment is not None:
+            embed = models.AppBskyEmbedRecordWithMedia.Main(record=record_embed, media=attachment)
+        facets = [_atproto_facet(f) for f in post.facets] or None
+        self_labels = (
+            models.ComAtprotoLabelDefs.SelfLabels(
+                values=[models.ComAtprotoLabelDefs.SelfLabel(val=v) for v in labels]
+            )
+            if labels
+            else None
+        )
+        rkey = new_tid()
+
+        def send(c: AsyncClient) -> Awaitable[models.ComAtprotoRepoApplyWrites.Response]:
             # Not send_post(): it writes langs=["en"] when none are given, which is
             # not what the preview showed (its hash covers the langs written).
-            record = models.AppBskyFeedPost.Record(
-                created_at=c.get_current_time_iso(),
-                text=post.text,
-                reply=reply_to,
-                embed=embed,
-                langs=langs or None,
-                facets=facets,
-            )
             if c.me is None:  # pragma: no cover - set by login
                 raise AuthError("not logged in")
-            return c.app.bsky.feed.post.create(c.me.did, record)
+            did = c.me.did
+            now = c.get_current_time_iso()
+            post_uri = f"at://{did}/app.bsky.feed.post/{rkey}"
+            writes: list[
+                models.ComAtprotoRepoApplyWrites.Create
+                | models.ComAtprotoRepoApplyWrites.Update
+                | models.ComAtprotoRepoApplyWrites.Delete
+            ] = [
+                models.ComAtprotoRepoApplyWrites.Create(
+                    collection="app.bsky.feed.post",
+                    rkey=rkey,
+                    value=models.AppBskyFeedPost.Record(
+                        created_at=now,
+                        text=post.text,
+                        reply=reply_to,
+                        embed=embed,
+                        langs=langs or None,
+                        facets=facets,
+                        labels=self_labels,
+                    ),
+                )
+            ]
+            # Gates go in the same commit as the post: it is never public, even
+            # for a moment, without the restrictions the user approved.
+            if reply_rules is not None and reply_parent is None:
+                writes.append(
+                    models.ComAtprotoRepoApplyWrites.Create(
+                        collection="app.bsky.feed.threadgate",
+                        rkey=rkey,
+                        value=models.AppBskyFeedThreadgate.Record(
+                            created_at=now, post=post_uri, allow=_thread_rules(reply_rules)
+                        ),
+                    )
+                )
+            if not allow_quotes:
+                writes.append(
+                    models.ComAtprotoRepoApplyWrites.Create(
+                        collection="app.bsky.feed.postgate",
+                        rkey=rkey,
+                        value=models.AppBskyFeedPostgate.Record(
+                            created_at=now,
+                            post=post_uri,
+                            embedding_rules=[models.AppBskyFeedPostgate.DisableRule()],
+                        ),
+                    )
+                )
+            return c.com.atproto.repo.apply_writes(
+                models.ComAtprotoRepoApplyWrites.Data(repo=did, writes=writes)
+            )
 
         response = await self._call("send_post", send, retry_network=False)
-        return StrongRef(uri=response.uri, cid=response.cid)
+        results = response.results or []
+        first = results[0] if results else None
+        if not isinstance(first, models.ComAtprotoRepoApplyWrites.CreateResult):
+            raise UpstreamError("Bluesky did not return the new post.")  # pragma: no cover
+        return StrongRef(uri=first.uri, cid=first.cid)
+
+    @staticmethod
+    async def _media_embed(
+        post: DraftPost, blob: Callable[[str], Awaitable[BlobRef]]
+    ) -> _MediaEmbed | None:
+        if post.images:
+            return models.AppBskyEmbedImages.Main(
+                images=[
+                    models.AppBskyEmbedImages.Image(
+                        alt=i.alt,
+                        image=await blob(i.sha256),
+                        aspect_ratio=models.AppBskyEmbedDefs.AspectRatio(
+                            width=i.width, height=i.height
+                        ),
+                    )
+                    for i in post.images
+                ]
+            )
+        if post.video is not None:
+            return models.AppBskyEmbedVideo.Main(
+                video=await blob(post.video.sha256), alt=post.video.alt or None
+            )
+        if post.link_card is not None:
+            card = post.link_card
+            thumb = await blob(card.thumb.sha256) if card.thumb else None
+            return models.AppBskyEmbedExternal.Main(
+                external=models.AppBskyEmbedExternal.External(
+                    uri=card.url, title=card.title, description=card.description, thumb=thumb
+                )
+            )
+        return None
 
     async def like(self, post: StrongRef) -> str:
         response = await self._call(
@@ -569,6 +692,19 @@ class AtprotoBlueskyClient:
 
     async def delete_post(self, uri: str) -> None:
         await self._call("delete_post", lambda c: c.delete_post(uri))
+        # A thread gate or post gate shares the post's record key; remove them too
+        # so no orphan records stay behind. Deleting a missing record is a no-op.
+        repo, _, rkey = uri.removeprefix("at://").partition("/app.bsky.feed.post/")
+        for collection in ("app.bsky.feed.threadgate", "app.bsky.feed.postgate"):
+            data = models.ComAtprotoRepoDeleteRecord.Data(
+                repo=repo, collection=collection, rkey=rkey
+            )
+            try:
+                await self._call(
+                    "delete_gate", lambda c, d=data: c.com.atproto.repo.delete_record(d)
+                )
+            except BlueskyError as exc:
+                logger.warning("gate cleanup failed", extra={"error_type": type(exc).__name__})
 
 
 # --- facets -------------------------------------------------------------------------
@@ -622,6 +758,37 @@ def _atproto_facet(f: Facet) -> models.AppBskyRichtextFacet.Main:
 
 def _strong_ref(ref: StrongRef) -> models.ComAtprotoRepoStrongRef.Main:
     return models.ComAtprotoRepoStrongRef.Main(uri=ref.uri, cid=ref.cid)
+
+
+_MediaEmbed = (
+    models.AppBskyEmbedImages.Main
+    | models.AppBskyEmbedVideo.Main
+    | models.AppBskyEmbedExternal.Main
+)
+
+
+def _thread_rules(rules: list[ReplyRule]) -> list[Any]:
+    """Thread gate ``allow`` rules; an empty list means nobody may reply."""
+    kinds = {
+        "mentioned": models.AppBskyFeedThreadgate.MentionRule,
+        "following": models.AppBskyFeedThreadgate.FollowingRule,
+        "followers": models.AppBskyFeedThreadgate.FollowerRule,
+    }
+    return [kinds[r]() for r in rules if r != "nobody"]
+
+
+_TID_ALPHABET = "234567abcdefghijklmnopqrstuvwxyz"
+_last_tid_us = 0
+
+
+def new_tid() -> str:
+    """A record key in the atproto TID format: microseconds since 1970 and a
+    random clock id, base32-sortable, strictly increasing within the process."""
+    global _last_tid_us  # noqa: PLW0603 - process-wide monotonic clock
+    now = max(time.time_ns() // 1000, _last_tid_us + 1)
+    _last_tid_us = now
+    value = (now << 10) | secrets.randbelow(1024)
+    return "".join(_TID_ALPHABET[(value >> (60 - 5 * i)) & 31] for i in range(13))
 
 
 # --- conversion: atproto models -> our models -------------------------------------

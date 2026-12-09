@@ -22,6 +22,7 @@ dependencies = [
     "atproto==0.0.75",
     "mcp~=2.3",
     "opentelemetry-api>=1.28",
+    "pillow>=12,<14",
     "pydantic>=2.11,<3",
     "regex>=2024.11.6",
 ]
@@ -116,7 +117,11 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 markers = ["live: hits the real Bluesky network; run with --run-live"]
-filterwarnings = ["error"]
+filterwarnings = [
+    "error",
+    # atproto 0.0.75 uploads blobs with httpx's deprecated data=<bytes>; harmless.
+    "ignore:Use 'content=<...>' to upload raw bytes:DeprecationWarning:httpx",
+]
 
 # --- coverage -----------------------------------------------------------
 

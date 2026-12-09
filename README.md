@@ -90,12 +90,24 @@ registered at all, so the model never sees it. The tables are generated from the
 <!-- tools:end -->
 
 `prepare_post` builds posts, threads (text over 300 characters is split), replies and quotes,
-detects links, @mentions and #hashtags and counts graphemes, but publishes nothing.
+detects links, @mentions and #hashtags and counts graphemes, but publishes nothing. It can
+also attach:
+
+- **Images** (up to 4 per post) and **videos** from `BLUESKY_MEDIA_DIR`, with alt text
+  (required unless `BLUESKY_REQUIRE_ALT=false`). Images are re-encoded: EXIF data and GPS
+  location are removed, rotation is applied, and they are scaled and compressed to
+  Bluesky's limits. The preview says what changed.
+- **Link cards** with a title, description and optional thumbnail, shown exactly as given
+  (the server never fetches the URL).
+- **Quote with media**, **who can reply** (nobody, people you mention, follow, or your
+  followers), **no quoting**, and **content warnings** (`sexual`, `nudity`, `porn`,
+  `graphic-media`). Reply and quote settings are written in the same commit as the post.
 
 How writes are kept safe (details in [SECURITY.md](SECURITY.md)):
 
 - **Preview → commit.** A post can only be published from a `preview_id`, which is the
-  SHA-256 of exactly what will be written, valid once and for 10 minutes.
+  SHA-256 of exactly what will be written (including the hash of every attached file),
+  valid once and for 10 minutes.
 - **Confirmation.** Where the client supports MCP elicitation, the server itself asks the
   user before publishing and before every destructive action, showing the exact text or
   target. `BLUESKY_REQUIRE_CONFIRMATION=true` asks before every write and refuses writes
@@ -122,10 +134,12 @@ All configuration comes from environment variables. Secrets are never tool argum
 | `BLUESKY_REQUIRE_CONFIRMATION` | no | `false` | Ask the user before every write; refuse writes if the client cannot ask (no elicitation support). |
 | `BLUESKY_AUDIT_LOG` | no | | Path to a JSONL audit log of write attempts. Unset: audit entries go to the stderr log only. |
 | `BLUESKY_LOG_LEVEL` | no | `INFO` | Logs are JSON lines on stderr. |
+| `BLUESKY_MEDIA_DIR` | no | | Absolute path to the only folder images and videos may be attached from. Unset: attachments are off. |
+| `BLUESKY_REQUIRE_ALT` | no | `true` | Refuse images and videos without alt text. |
 
 ## Tool-selection eval
 
-40 tasks check that Claude picks the right tool with the right arguments; 10 of
+46 tasks check that Claude picks the right tool with the right arguments; 10 of
 them are held out and never used to tune descriptions. Method and how to run it:
 [evals/README.md](evals/README.md).
 
@@ -134,18 +148,23 @@ descriptions, so the "after" run targeted cost: publishing compact input schemas
 (no auto-generated titles or `anyOf: [..., null]` wrappers) cut the tokens every
 request pays by 20% with the same accuracy. The only argument miss: asked for the
 "top 10 posts", models fetch 20-50 to rank them instead of passing `limit=10`.
+The "media" run added six tasks for attachments, link cards, reply and quote
+settings and content warnings: all passed, and the richer `prepare_post` costs
+about 770 more tokens per request.
 
 <!-- eval:start -->
-| Run | Model | Tool choice (held-out) | Tool choice (all) | Arguments (all) | Tool definitions |
-|---|---|---|---|---|---|
-| baseline | claude-sonnet-5-5 | 100% | 100% | 98% | 4,391 tokens |
-| baseline | claude-haiku-5-5 | 100% | 100% | 98% | 4,391 tokens |
-| compact-schemas | claude-sonnet-5-5 | 100% | 100% | 98% | 3,529 tokens |
-| compact-schemas | claude-haiku-5-5 | 100% | 100% | 98% | 3,529 tokens |
-| release | claude-sonnet-5-5 | 100% | 100% | 98% | 3,529 tokens |
-| release | claude-haiku-5-5 | 100% | 100% | 98% | 3,529 tokens |
+| Run | Model | Tasks | Tool choice (held-out) | Tool choice (all) | Arguments (all) | Tool definitions |
+|---|---|---|---|---|---|---|
+| baseline | claude-sonnet-5-5 | 40 | 100% | 100% | 98% | 4,391 tokens |
+| baseline | claude-haiku-5-5 | 40 | 100% | 100% | 98% | 4,391 tokens |
+| compact-schemas | claude-sonnet-5-5 | 40 | 100% | 100% | 98% | 3,529 tokens |
+| compact-schemas | claude-haiku-5-5 | 40 | 100% | 100% | 98% | 3,529 tokens |
+| release | claude-sonnet-5-5 | 40 | 100% | 100% | 98% | 3,529 tokens |
+| release | claude-haiku-5-5 | 40 | 100% | 100% | 98% | 3,529 tokens |
+| media | claude-sonnet-5-5 | 46 | 100% | 100% | 98% | 4,295 tokens |
+| media | claude-haiku-5-5 | 46 | 100% | 100% | 99% | 4,295 tokens |
 
-120 trials per run (40 tasks x 3); held-out = 10 tasks never used to tune descriptions. Arguments counts a trial only if the tool is also right.
+Each task runs 3 times; held-out = 10 tasks never used to tune descriptions. Arguments counts a trial only if the tool is also right.
 <!-- eval:end -->
 
 ## Tracing (optional)

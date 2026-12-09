@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, TypeVar
@@ -10,6 +11,7 @@ from bluesky_mcp.bluesky import NotFoundError, UpstreamError
 from bluesky_mcp.models import (
     ActorInfo,
     Author,
+    ContentLabel,
     DraftPost,
     Embed,
     Link,
@@ -20,6 +22,7 @@ from bluesky_mcp.models import (
     PostInfo,
     PostsResult,
     Profile,
+    ReplyRule,
     SearchResult,
     StrongRef,
     ThreadNode,
@@ -243,6 +246,10 @@ class FakeBluesky:
         reply_parent: StrongRef | None,
         quote: StrongRef | None,
         langs: list[str] | None,
+        labels: list[ContentLabel] | None = None,
+        reply_rules: list[ReplyRule] | None = None,
+        allow_quotes: bool = True,
+        media: Mapping[str, bytes] | None = None,
     ) -> StrongRef:
         n = len(self.created)
         if self.fail_create_at == n:
@@ -258,6 +265,11 @@ class FakeBluesky:
                 "reply_parent": reply_parent,
                 "quote": quote,
                 "langs": langs,
+                "labels": labels,
+                "reply_rules": reply_rules,
+                "allow_quotes": allow_quotes,
+                # Only the files this post uses, as the real client uploads them.
+                "uploads": {k: v for k, v in (media or {}).items() if k in _attachment_keys(post)},
             }
         )
         return ref
@@ -316,3 +328,12 @@ def actor_info(name: str, *, following: bool = False) -> ActorInfo:
         handle=f"{name}.bsky.social",
         my_follow_uri=f"at://{ME.did}/app.bsky.graph.follow/old" if following else None,
     )
+
+
+def _attachment_keys(post: DraftPost) -> set[str]:
+    keys = {i.sha256 for i in post.images}
+    if post.video is not None:
+        keys.add(post.video.sha256)
+    if post.link_card is not None and post.link_card.thumb is not None:
+        keys.add(post.link_card.thumb.sha256)
+    return keys

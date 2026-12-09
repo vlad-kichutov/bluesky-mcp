@@ -21,6 +21,7 @@ from atproto.exceptions import (
     RateLimitExceededError,
     UnauthorizedError,
 )
+from atproto_client.models.blob_ref import BlobRef, IpldLink
 from atproto_client.models.common import XrpcError
 from atproto_client.request import Response
 from pydantic import SecretStr
@@ -40,7 +41,7 @@ from bluesky_mcp.bluesky import (
     convert_thread,
     detect_facets,
 )
-from bluesky_mcp.models import DraftPost, StrongRef
+from bluesky_mcp.models import DraftImage, DraftLinkCard, DraftPost, DraftVideo, StrongRef
 from tests.conftest import FAKE_PASSWORD
 
 TS = "2026-12-08T10:00:00.000Z"
@@ -385,27 +386,46 @@ class ScriptedAsyncClient:
     async def get_posts(self, uris: list[str]) -> Any:
         return self._next("get_posts")
 
-    # ``c.app.bsky.feed.post.create(repo, record)``: how posts are written
+    # ``c.com.atproto.repo.apply_writes(data)``: how posts are written, together
+    # with their thread gate and post gate
     @property
-    def app(self) -> Any:
-        return SimpleNamespace(bsky=SimpleNamespace(feed=SimpleNamespace(post=self)))
+    def com(self) -> Any:
+        return SimpleNamespace(
+            atproto=SimpleNamespace(
+                repo=SimpleNamespace(apply_writes=self.apply, delete_record=self.delete_record)
+            )
+        )
+
+    async def delete_record(self, data: models.ComAtprotoRepoDeleteRecord.Data) -> Any:
+        self.deleted = [*getattr(self, "deleted", []), (data.repo, data.collection, data.rkey)]
+        return self._next("delete_record")
 
     me = SimpleNamespace(did="did:plc:me")
 
     def get_current_time_iso(self) -> str:
         return "2026-12-09T12:00:00.000Z"
 
-    async def create(self, repo: str, record: models.AppBskyFeedPost.Record) -> Any:
+    async def apply(self, data: models.ComAtprotoRepoApplyWrites.Data) -> Any:
+        creates = [w for w in data.writes if isinstance(w, models.ComAtprotoRepoApplyWrites.Create)]
+        record = creates[0].value
+        assert isinstance(record, models.AppBskyFeedPost.Record)
         sent = {
-            "repo": repo,
+            "repo": data.repo,
             "text": record.text,
             "reply_to": record.reply,
             "embed": record.embed,
             "facets": record.facets,
             "langs": record.langs,
+            "labels": record.labels,
+            "writes": [(w.collection, w.rkey, w.value) for w in creates],
         }
         self.sent = [*getattr(self, "sent", []), sent]
         return self._next("send_post")
+
+    async def upload_blob(self, data: bytes) -> Any:
+        self.uploads = [*getattr(self, "uploads", []), data]
+        outcome = self._next("upload_blob")
+        return outcome if outcome is not None else blob_response(data)
 
     async def like(self, uri: str, cid: str) -> Any:
         return self._next("like")
@@ -584,7 +604,19 @@ async def test_resolve_handle() -> None:
 
 
 def created(uri: str = "at://did:plc:me/app.bsky.feed.post/n1") -> Any:
-    return models.ComAtprotoRepoCreateRecord.Response(uri=uri, cid="cid-new")
+    return models.ComAtprotoRepoApplyWrites.Response(
+        results=[models.ComAtprotoRepoApplyWrites.CreateResult(uri=uri, cid="cid-new")]
+    )
+
+
+def blob_response(data: bytes) -> Any:
+    return models.ComAtprotoRepoUploadBlob.Response(
+        blob=BlobRef(
+            mime_type="image/jpeg",
+            size=len(data),
+            ref=IpldLink(link="bafkreihash"),
+        )
+    )
 
 
 async def test_create_post_builds_reply_quote_and_facets() -> None:
@@ -638,6 +670,114 @@ async def test_create_post_reply_without_root_uses_parent() -> None:
     assert h.fake.sent[0]["reply_to"].root.uri == parent.uri
 
 
+def draft_image(sha: str, alt: str = "alt") -> DraftImage:
+    return DraftImage(
+        path=f"{sha}.jpg",
+        source_sha256="src",
+        sha256=sha,
+        alt=alt,
+        mime="image/jpeg",
+        width=4,
+        height=3,
+        size=1,
+    )
+
+
+async def test_create_post_uploads_images_once_with_alt_and_aspect_ratio() -> None:
+    h = Harness([None, None, created()])
+    post = DraftPost(text="pics", images=[draft_image("a", "first"), draft_image("b")])
+    await h.client.create_post(
+        post,
+        reply_root=None,
+        reply_parent=None,
+        quote=None,
+        langs=None,
+        media={"a": b"AAA", "b": b"BBB", "unused": b"X"},
+    )
+    assert h.fake.uploads == [b"AAA", b"BBB"]
+    embed = h.fake.sent[0]["embed"]
+    assert isinstance(embed, models.AppBskyEmbedImages.Main)
+    assert [i.alt for i in embed.images] == ["first", "alt"]
+    ratio = embed.images[0].aspect_ratio
+    assert ratio is not None
+    assert ratio.width == 4
+
+
+async def test_create_post_video_link_card_and_quote_with_media() -> None:
+    h = Harness([None, created(), None, created(), None, created()])
+    quoted = StrongRef(uri="at://did:plc:carol/app.bsky.feed.post/q", cid="cq")
+    video = DraftVideo(path="v.mp4", sha256="v", alt="clip", mime="video/mp4", size=3)
+    card = DraftLinkCard(url="https://x.dev", title="X", description="d", thumb=draft_image("t"))
+    files = {"v": b"VVV", "t": b"TTT", "i": b"III"}
+    for post, quote in (
+        (DraftPost(text="v", video=video), None),
+        (DraftPost(text="c", link_card=card), None),
+        (DraftPost(text="q", images=[draft_image("i")]), quoted),
+    ):
+        await h.client.create_post(
+            post, reply_root=None, reply_parent=None, quote=quote, langs=None, media=files
+        )
+    video_embed, card_embed, quote_embed = (s["embed"] for s in h.fake.sent)
+    assert isinstance(video_embed, models.AppBskyEmbedVideo.Main)
+    assert video_embed.alt == "clip"
+    assert isinstance(card_embed, models.AppBskyEmbedExternal.Main)
+    assert card_embed.external.title == "X"
+    assert card_embed.external.thumb is not None
+    assert isinstance(quote_embed, models.AppBskyEmbedRecordWithMedia.Main)
+    assert quote_embed.record.record.uri == quoted.uri
+    assert isinstance(quote_embed.media, models.AppBskyEmbedImages.Main)
+
+
+async def test_create_post_writes_gates_and_labels_in_one_commit() -> None:
+    h = Harness([created()])
+    await h.client.create_post(
+        DraftPost(text="gated"),
+        reply_root=None,
+        reply_parent=None,
+        quote=None,
+        langs=None,
+        labels=["porn"],
+        reply_rules=["mentioned", "followers"],
+        allow_quotes=False,
+    )
+    sent = h.fake.sent[0]
+    assert sent["labels"].values[0].val == "porn"
+    (post, gate, postgate) = sent["writes"]
+    assert [w[0] for w in sent["writes"]] == [
+        "app.bsky.feed.post",
+        "app.bsky.feed.threadgate",
+        "app.bsky.feed.postgate",
+    ]
+    assert post[1] == gate[1] == postgate[1]  # gates share the post's record key
+    assert gate[2].post == f"at://did:plc:me/app.bsky.feed.post/{post[1]}"
+    assert [type(r).__name__ for r in gate[2].allow] == ["MentionRule", "FollowerRule"]
+    assert type(postgate[2].embedding_rules[0]).__name__ == "DisableRule"
+
+
+async def test_nobody_can_reply_and_replies_get_no_thread_gate() -> None:
+    h = Harness([created(), created()])
+    parent = StrongRef(uri="at://did:plc:bob/app.bsky.feed.post/p", cid="cp")
+    await h.client.create_post(
+        DraftPost(text="a"),
+        reply_root=None,
+        reply_parent=None,
+        quote=None,
+        langs=None,
+        reply_rules=["nobody"],
+    )
+    await h.client.create_post(
+        DraftPost(text="b"),
+        reply_root=None,
+        reply_parent=parent,
+        quote=None,
+        langs=None,
+        reply_rules=["nobody"],
+    )
+    first, second = h.fake.sent
+    assert first["writes"][1][2].allow == []
+    assert len(second["writes"]) == 1
+
+
 async def test_writes_are_not_retried_after_network_errors() -> None:
     h = Harness([NetworkError(), created()])
     with pytest.raises(UpstreamError, match="may or may not have been applied"):
@@ -658,12 +798,25 @@ async def test_writes_are_retried_after_rate_limits() -> None:
 
 async def test_simple_write_methods() -> None:
     follow_ref = models.ComAtprotoRepoCreateRecord.Response(uri="at://follow", cid="c")
-    h = Harness([follow_ref, True, True, True])
+    h = Harness([follow_ref, True, True, True, True, True])
     assert await h.client.follow("did:plc:bob") == "at://follow"
     await h.client.unfollow("at://follow")
     await h.client.unlike("at://like")
     await h.client.delete_post("at://did:plc:me/app.bsky.feed.post/p")
-    assert h.fake.calls == ["follow", "unfollow", "unlike", "delete_post"]
+    assert h.fake.calls == [
+        *("follow", "unfollow", "unlike", "delete_post"),
+        *("delete_record", "delete_record"),
+    ]
+    assert h.fake.deleted == [
+        ("did:plc:me", "app.bsky.feed.threadgate", "p"),
+        ("did:plc:me", "app.bsky.feed.postgate", "p"),
+    ]
+
+
+async def test_gate_cleanup_failure_does_not_fail_the_delete() -> None:
+    h = Harness([True, xrpc_error(BadRequestError, 400, "InvalidRequest"), True])
+    await h.client.delete_post("at://did:plc:me/app.bsky.feed.post/p")
+    assert h.fake.calls == ["delete_post", "delete_record", "delete_record"]
 
 
 async def test_get_post_info() -> None:

@@ -27,23 +27,27 @@ def load_results(directory: Path = RESULTS_DIR) -> list[dict[str, Any]]:
     return sorted(results, key=lambda r: (r["date"], r["model"]))
 
 
+TRIALS_PER_TASK = 3
+"""Trials per task in published runs (``--trials`` default)."""
+
+
 def table(results: list[dict[str, Any]]) -> str:
     lines = [
-        "| Run | Model | Tool choice (held-out) | Tool choice (all) | Arguments (all) "
+        "| Run | Model | Tasks | Tool choice (held-out) | Tool choice (all) | Arguments (all) "
         "| Tool definitions |",
-        "|---|---|---|---|---|---|",
+        "|---|---|---|---|---|---|---|",
     ]
     for r in results:
         s = r["summary"]
+        tasks = s["all"]["trials"] // TRIALS_PER_TASK
         lines.append(
-            f"| {r['label']} | {r['model']} | {_pct(s.get('test'), 'tool')} "
+            f"| {r['label']} | {r['model']} | {tasks} | {_pct(s.get('test'), 'tool')} "
             f"| {_pct(s.get('all'), 'tool')} | {_pct(s.get('all'), 'args')} "
             f"| {r['description_tokens']:,} tokens |"
         )
-    trials = results[-1]["summary"]["all"]["trials"] if results else 0
     lines.append("")
     lines.append(
-        f"{trials} trials per run (40 tasks x 3); held-out = 10 tasks never used to tune "
+        f"Each task runs {TRIALS_PER_TASK} times; held-out = 10 tasks never used to tune "
         "descriptions. Arguments counts a trial only if the tool is also right."
     )
     return "\n".join(lines)

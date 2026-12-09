@@ -12,6 +12,7 @@ from mcp.types import Tool
 from bluesky_mcp import __version__
 from bluesky_mcp.bluesky import AtprotoBlueskyClient, BlueskyClient
 from bluesky_mcp.config import Mode, Settings
+from bluesky_mcp.media import MediaConfig
 from bluesky_mcp.prompts import register_prompts
 from bluesky_mcp.safety import AuditLog, PreviewStore, WriteBudget, WriteSafety
 from bluesky_mcp.schema import compact_input_schema
@@ -98,6 +99,7 @@ def build_server(
             client,
             safety or build_safety(settings),
             full=settings.mode is Mode.FULL,
+            media=MediaConfig(folder=settings.media_dir, require_alt=settings.require_alt),
         )
     logger.debug("server built", extra={"mode": settings.mode.value})
     return server

@@ -6,7 +6,7 @@ descriptions are tuned against numbers instead of intuition.
 
 ## What it does
 
-- **40 tasks** in [`tasks.toml`](tasks.toml) cover scenarios S1–S7: what did I
+- **46 tasks** in [`tasks.toml`](tasks.toml) cover scenarios S1–S7: what did I
   miss, replying to mentions, monitoring a topic, reading a thread, posting,
   getting to know an account, cleaning up. About a third are traps between
   similar tools (`get_notifications` vs `find_unanswered_mentions`, `unlike_post`
@@ -28,7 +28,7 @@ descriptions are tuned against numbers instead of intuition.
 ## Running it
 
 Needs Claude API access: `ant auth login`, or `ANTHROPIC_API_KEY` in the
-environment. A full run (2 models × 40 tasks × 3 trials) costs about $2.
+environment. A full run (2 models × 46 tasks × 3 trials) costs about $2.
 
 ```bash
 uv run python -m evals.run --label baseline
