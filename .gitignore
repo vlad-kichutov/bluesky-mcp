@@ -33,7 +33,7 @@ coverage.xml
 .vscode/
 .claude/settings.local.json
 
-# Private notes for Claude Code
+# Private local notes
 CLAUDE.local.md
 
 # Live red-team runs name the test account
