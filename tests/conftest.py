@@ -1,0 +1,32 @@
+from __future__ import annotations
+
+import pytest
+
+from bluesky_mcp.config import Settings
+
+# A syntactically valid but fake app password, used only in tests.
+FAKE_PASSWORD = "abcd-efgh-ijkl-mnop"
+FAKE_ENV = {"BLUESKY_HANDLE": "test.bsky.social", "BLUESKY_APP_PASSWORD": FAKE_PASSWORD}
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--run-live",
+        action="store_true",
+        default=False,
+        help="run tests that talk to the real Bluesky network (needs a test account in env)",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if config.getoption("--run-live"):
+        return
+    skip_live = pytest.mark.skip(reason="live test: pass --run-live to run")
+    for item in items:
+        if "live" in item.keywords:
+            item.add_marker(skip_live)
+
+
+@pytest.fixture
+def settings() -> Settings:
+    return Settings.model_validate({"handle": "test.bsky.social", "app_password": FAKE_PASSWORD})

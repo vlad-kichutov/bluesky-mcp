@@ -1,0 +1,37 @@
+# Private planning notes (never commit)
+planning/
+KICKOFF_PROMPT.md
+TRANSITION.md
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Local audit logs
+*.jsonl
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+.claude/settings.local.json
+
+# Private notes for Claude Code
+CLAUDE.local.md

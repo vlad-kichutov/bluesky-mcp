@@ -1,0 +1,105 @@
+[project]
+name = "bluesky-mcp"
+version = "0.0.1"
+description = "Safe, Python-native MCP server for Bluesky (unofficial)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Vladislav Kichutov", email = "v.kichutov@gmail.com" }]
+requires-python = ">=3.11"
+keywords = ["mcp", "mcp-server", "bluesky", "atproto", "llm", "ai-agents"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+]
+dependencies = [
+    "mcp~=2.3",
+    "pydantic>=2.11,<3",
+]
+
+[project.urls]
+Homepage = "https://github.com/vlad-kichutov/bluesky-mcp"
+Repository = "https://github.com/vlad-kichutov/bluesky-mcp"
+Issues = "https://github.com/vlad-kichutov/bluesky-mcp/issues"
+
+[project.scripts]
+bluesky-mcp = "bluesky_mcp.__main__:main"
+
+[dependency-groups]
+dev = [
+    "coverage[toml]>=7.10",
+    "pyright>=1.1.400",
+    "pytest>=8.4",
+    "pytest-asyncio>=1.1",
+    "ruff>=0.13",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bluesky_mcp"]
+
+# --- ruff ---------------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "B", "UP", "S", "BLE", "C4", "SIM", "RUF",
+    "N", "PT", "RET", "PTH", "T20", "ASYNC", "TRY", "PL", "ANN",
+]
+ignore = [
+    "TRY003",   # long messages in exceptions are fine: they are user-facing hints
+    "PLR2004",  # magic values in comparisons
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S603", "ANN", "PLR2004", "TRY301"]
+
+# --- pyright ------------------------------------------------------------
+
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.11"
+typeCheckingMode = "strict"
+reportMissingTypeStubs = "error"
+reportUnnecessaryTypeIgnoreComment = "error"
+venvPath = "."
+venv = ".venv"
+
+# --- pytest -------------------------------------------------------------
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+markers = ["live: hits the real Bluesky network; run with --run-live"]
+filterwarnings = ["error"]
+
+# --- coverage -----------------------------------------------------------
+
+[tool.coverage.run]
+source = ["bluesky_mcp"]
+branch = true
+# The stdio test runs the server as a real subprocess; this lets coverage
+# measure it too.
+parallel = true
+patch = ["subprocess"]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
