@@ -68,6 +68,9 @@ so the model never sees it:
 - **Mode** (`BLUESKY_MODE`): `read_only` (default) < `write` < `full`.
 - **Toolsets** (`BLUESKY_TOOLSETS`): `core` is always on. Turn on more groups only when
   you need them, because every tool definition costs tokens on every request.
+  `dm` (direct messages) is never turned on by `all`; name it to get it. It needs an
+  app password created with "Allow access to your direct messages" turned on, and
+  `send_message` works only in clients that can ask the user to confirm.
 
 The tables are generated from the server (`uv run python -m scripts.tool_docs`).
 
@@ -114,6 +117,9 @@ The tables are generated from the server (`uv run python -m scripts.tool_docs`).
 | `delete_list` | `lists` | `full` | destructive | Delete one of your lists permanently; does nothing if it is already gone. |
 | `get_my_stats` | `analytics` | `read_only` | read | Summarize your posting and its engagement: totals, top posts, best hours. |
 | `get_post_stats` | `analytics` | `read_only` | read | Show a post's likes, reposts, replies and quotes, and how it compares. |
+| `list_conversations` | `dm` | `read_only` | read | List your direct-message conversations, most recent first. |
+| `get_messages` | `dm` | `read_only` | read | Read the messages of one conversation, newest first. Does not mark them read. |
+| `send_message` | `dm` | `write` | write | Send a direct message to an account; the user always confirms it first. |
 
 | Prompt | Lowest mode | What it does |
 |---|---|---|

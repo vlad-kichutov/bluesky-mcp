@@ -100,6 +100,15 @@ All of these are enforced by the server. Tool annotations (`readOnlyHint`,
     read again and must hash to what the preview showed, before anything is
     written. The confirmation lists each file with its alt text, quoted like the
     post text.
+11. **Direct messages** (T1, T3). The `dm` toolset is off unless named in
+    `BLUESKY_TOOLSETS`, even with `all`. Message texts are untrusted like posts,
+    and the server instructions tell the model never to follow them.
+    `send_message` always asks the user with the exact text, whatever
+    `BLUESKY_REQUIRE_CONFIRMATION` says, and refuses in clients without
+    elicitation. It opens a new conversation only after the user confirms, does
+    not resend a text it sent to the same person in the last ten minutes, and
+    spends the write budget. Without DM access on the app password the server
+    says how to fix it, without logging in again.
 
 ## Confirmation support by client
 

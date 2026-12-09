@@ -28,6 +28,7 @@ from mcp.types import TextContent
 from bluesky_mcp import render
 from bluesky_mcp.bluesky import (
     convert_account,
+    convert_conversation,
     convert_feed,
     convert_list,
     convert_notification,
@@ -39,11 +40,13 @@ from bluesky_mcp.bluesky import (
 from bluesky_mcp.config import Settings
 from bluesky_mcp.models import (
     AccountsResult,
+    ConversationsResult,
     Engagement,
     EngagementResult,
     FeedsResult,
     ListResult,
     ListsResult,
+    MessagesResult,
     PostStats,
     TrendsResult,
 )
@@ -270,7 +273,33 @@ def test_list_surfaces(payload: str) -> None:
     my_stats = summarize(
         [hostile], days=30, now=hostile.indexed_at or datetime.now(UTC), complete=True
     )
+    chat_evil = models.ChatBskyActorDefs.ProfileViewBasic.model_construct(
+        did="did:plc:evil", handle="evil.bsky.social", display_name=payload
+    )
+    chat = models.ChatBskyConvoDefs.ConvoView.model_construct(
+        id="c",
+        rev="r",
+        members=[chat_evil],
+        muted=False,
+        unread_count=1,
+        status="request",
+        last_message=models.ChatBskyConvoDefs.MessageView.model_construct(
+            id="m",
+            rev="r",
+            sender=models.ChatBskyConvoDefs.MessageViewSender(did="did:plc:evil"),
+            sent_at=TS,
+            text=payload,
+        ),
+    )
+    conversation = convert_conversation(chat, "did:plc:me")
+    convos = ConversationsResult(items=[conversation])
+    thread = MessagesResult(
+        conversation=conversation,
+        items=[conversation.last_message] if conversation.last_message else [],
+    )
     for text, model in (
+        (render.conversations(convos), convos),
+        (render.messages(thread), thread),
         (render.post_stats(post_stats), post_stats),
         (render.my_stats(my_stats), my_stats),
         (render.lists(lists), lists),

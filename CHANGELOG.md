@@ -27,6 +27,9 @@ All notable changes to this project are documented here. The format follows
 - `analytics` toolset: `get_my_stats` (totals, top posts and posting hours over
   up to 90 days, reading at most 500 feed items) and `get_post_stats` (a post's
   engagement, compared with your recent posts when it is yours).
+- `dm` toolset, off unless named: `list_conversations`, `get_messages`, and in
+  write mode `send_message`, which always asks the user and refuses in clients
+  without elicitation.
 
 ### Changed
 

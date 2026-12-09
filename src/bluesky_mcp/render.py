@@ -15,6 +15,8 @@ from bluesky_mcp.models import (
     Account,
     AccountsResult,
     Author,
+    Conversation,
+    ConversationsResult,
     Embed,
     Engagement,
     EngagementResult,
@@ -23,6 +25,8 @@ from bluesky_mcp.models import (
     ListInfo,
     ListResult,
     ListsResult,
+    Message,
+    MessagesResult,
     MyStats,
     Notification,
     NotificationsResult,
@@ -362,6 +366,7 @@ _DONE = {
     "list_deleted": ("List deleted", "The list is already gone; nothing changed."),
     "added_to_list": ("Added to the list", "Already in the list; nothing changed."),
     "removed_from_list": ("Removed from the list", "Not in the list; nothing changed."),
+    "message_sent": ("Message sent", "You sent this message just now; not sent again."),
 }
 
 
@@ -537,6 +542,47 @@ def my_stats(s: MyStats) -> str:
             "Best hours by average engagement: " + ", ".join(f"{h:02d}h" for h in s.best_hours)
         )
     return "\n".join(lines)
+
+
+def message(m: Message) -> str:
+    when = f"{m.sent_at:%Y-%m-%d %H:%M} " if m.sent_at else ""
+    who = "you" if m.from_me else f"@{m.sender}"
+    body = "(deleted)" if m.deleted else _u(m.text)
+    return f"{when}{who}: {body}"
+
+
+def _members(c: Conversation) -> str:
+    return ", ".join(author(a) for a in c.with_accounts) or "(only you)"
+
+
+def conversations(result: ConversationsResult) -> str:
+    if not result.items:
+        return "No conversations." + _footer(result.next_cursor)
+    blocks: list[str] = []
+    for i, c in enumerate(result.items, 1):
+        flags = [
+            label
+            for label, on in (
+                (f"{c.unread} unread", c.unread),
+                ("request", c.is_request),
+                ("muted", c.muted),
+            )
+            if on
+        ]
+        head = f"[{i}] {_members(c)}" + (f" ({', '.join(flags)})" if flags else "")
+        lines = [head, f"conversation_id: {c.id}"]
+        if c.last_message:
+            lines.append("Last: " + message(c.last_message))
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + _footer(result.next_cursor)
+
+
+def messages(result: MessagesResult) -> str:
+    head = f"Conversation with {_members(result.conversation)} (newest first):"
+    if not result.items:
+        return head + "\nNo messages." + _footer(result.next_cursor)
+    body = "\n".join(message(m) for m in result.items)
+    return f"{head}\n{body}" + _footer(result.next_cursor)
 
 
 CONFIRM_TEXT_LIMIT = 500

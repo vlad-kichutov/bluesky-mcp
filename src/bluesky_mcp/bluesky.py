@@ -44,6 +44,8 @@ from bluesky_mcp.models import (
     ActorInfo,
     Author,
     ContentLabel,
+    Conversation,
+    ConversationsResult,
     DraftPost,
     Embed,
     EmbedKind,
@@ -57,6 +59,8 @@ from bluesky_mcp.models import (
     ListResult,
     ListsResult,
     Me,
+    Message,
+    MessagesResult,
     Notification,
     NotificationsResult,
     Post,
@@ -111,6 +115,17 @@ class BlueskyError(Exception):
 
 class AuthError(BlueskyError):
     """Login failed or the session is no longer valid."""
+
+
+class ScopeError(BlueskyError):
+    """The app password lacks a permission this call needs, such as DMs."""
+
+
+DM_HINT = (
+    'Direct messages need an app password created with "Allow access to your '
+    'direct messages" turned on (bsky.app: Settings > Privacy and security > App '
+    "passwords). Put it in BLUESKY_APP_PASSWORD and restart the server."
+)
 
 
 class NotFoundError(BlueskyError):
@@ -288,12 +303,36 @@ class BlueskyClient(Protocol):
         """Delete one of your lists and the records that put accounts in it."""
         ...
 
+    # -- direct messages: raise ScopeError with DM_HINT without DM access --
+
+    async def list_conversations(
+        self, *, limit: int, cursor: str | None
+    ) -> ConversationsResult: ...
+
+    async def get_messages(
+        self, conversation_id: str, *, limit: int, cursor: str | None
+    ) -> MessagesResult: ...
+
+    async def conversation_with(self, did: str, *, open_new: bool) -> Conversation | None:
+        """Your one-to-one conversation with ``did``. If there is none: None, or with
+        ``open_new`` a new, empty one.
+
+        Raises:
+            InvalidRequestError: opening one, if they do not accept messages from you.
+        """
+        ...
+
+    async def send_message(self, conversation_id: str, text: str) -> Message: ...
+
 
 # --- implementation ---------------------------------------------------------------
 
 _AUTH_ERROR_CODES = frozenset(
     {"AuthenticationRequired", "ExpiredToken", "InvalidToken", "AuthMissing"}
 )
+_SCOPE_MESSAGES = frozenset({"bad token scope", "bad token method"})
+"""What the PDS says when an app password lacks a permission, such as DM access
+("Bad token method" is the answer, seen live, for chat without it)."""
 _NOT_FOUND_CODES = frozenset({"NotFound", "RecordNotFound", "ProfileNotFound", "ActorNotFound"})
 
 LOGIN_HINT = (
@@ -328,6 +367,13 @@ async def _close_quietly(client: AsyncClient) -> None:
         await client.request.close()
     except Exception:
         logger.debug("failed to close atproto client", exc_info=True)
+
+
+def _reject_scope(exc: Exception) -> None:
+    """Raise ScopeError for an app password without the permission a call needs:
+    logging in again cannot help, and would spend one of the few daily logins."""
+    if isinstance(exc, RequestErrorBase) and _xrpc_error(exc)[1].lower() in _SCOPE_MESSAGES:
+        raise ScopeError("The app password does not allow this action.") from None
 
 
 def _xrpc_error(exc: RequestErrorBase) -> tuple[str, str]:
@@ -470,7 +516,8 @@ class AtprotoBlueskyClient:
                 if not retry_network or attempt >= self._retries:
                     raise _unreachable(write=not retry_network) from None
                 await self._sleep(0.5 * 2**attempt)
-            except (UnauthorizedError, TokenRefreshError, LoginRequiredError):
+            except (UnauthorizedError, TokenRefreshError, LoginRequiredError) as exc:
+                _reject_scope(exc)
                 if relogged:
                     raise AuthError(f"Bluesky session is not valid. {LOGIN_HINT}") from None
                 relogged = True
@@ -478,6 +525,7 @@ class AtprotoBlueskyClient:
                 continue
             except BadRequestError as exc:
                 code, message = _xrpc_error(exc)
+                _reject_scope(exc)
                 if code in _AUTH_ERROR_CODES and not relogged:
                     relogged = True
                     client = await self._session(stale=client)
@@ -976,6 +1024,84 @@ class AtprotoBlueskyClient:
         data = models.AppBskyBookmarkDeleteBookmark.Data(uri=uri)
         await self._call("delete_bookmark", lambda c: c.app.bsky.bookmark.delete_bookmark(data))
 
+    # -- direct messages --
+
+    async def _chat(
+        self, name: str, op: Callable[[AsyncClient], Awaitable[T]], *, write: bool = False
+    ) -> T:
+        """A call to the chat service, through the PDS proxy."""
+        try:
+            return await self._call(
+                name, lambda c: op(c.with_bsky_chat_proxy()), retry_network=not write
+            )
+        except ScopeError:
+            raise ScopeError(DM_HINT) from None
+
+    async def _my_did(self) -> str:
+        return (await self.me()).did
+
+    async def list_conversations(self, *, limit: int, cursor: str | None) -> ConversationsResult:
+        params = models.ChatBskyConvoListConvos.Params(limit=limit, cursor=cursor)
+        r = await self._chat("chat_list_convos", lambda c: c.chat.bsky.convo.list_convos(params))
+        me = await self._my_did()
+        return ConversationsResult(
+            items=[convert_conversation(v, me) for v in r.convos], next_cursor=r.cursor
+        )
+
+    async def get_messages(
+        self, conversation_id: str, *, limit: int, cursor: str | None
+    ) -> MessagesResult:
+        convo_params = models.ChatBskyConvoGetConvo.Params(convo_id=conversation_id)
+        convo = await self._chat(
+            "chat_get_convo", lambda c: c.chat.bsky.convo.get_convo(convo_params)
+        )
+        params = models.ChatBskyConvoGetMessages.Params(
+            convo_id=conversation_id, limit=limit, cursor=cursor
+        )
+        r = await self._chat("chat_get_messages", lambda c: c.chat.bsky.convo.get_messages(params))
+        me = await self._my_did()
+        handles = {m.did: m.handle for m in convo.convo.members}
+        return MessagesResult(
+            conversation=convert_conversation(convo.convo, me),
+            items=[m for m in (convert_message(v, me, handles) for v in r.messages) if m],
+            next_cursor=r.cursor,
+        )
+
+    async def conversation_with(self, did: str, *, open_new: bool) -> Conversation | None:
+        params = models.ChatBskyConvoGetConvoAvailability.Params(members=[did])
+        r = await self._chat(
+            "chat_get_convo_availability",
+            lambda c: c.chat.bsky.convo.get_convo_availability(params),
+        )
+        me = await self._my_did()
+        if r.convo is not None:
+            return convert_conversation(r.convo, me)
+        if not open_new:
+            return None
+        if not r.can_chat:
+            raise InvalidRequestError("This account does not accept messages from you.")
+        open_params = models.ChatBskyConvoGetConvoForMembers.Params(members=[did])
+        opened = await self._chat(
+            "chat_get_convo_for_members",
+            lambda c: c.chat.bsky.convo.get_convo_for_members(open_params),
+        )
+        return convert_conversation(opened.convo, me)
+
+    async def send_message(self, conversation_id: str, text: str) -> Message:
+        links = [_atproto_facet(f) for f in detect_facets(text) if f.type == "link"]
+        data = models.ChatBskyConvoSendMessage.Data(
+            convo_id=conversation_id,
+            message=models.ChatBskyConvoDefs.MessageInput(text=text, facets=links or None),
+        )
+        sent = await self._chat(
+            "chat_send_message", lambda c: c.chat.bsky.convo.send_message(data), write=True
+        )
+        me = await self._my_did()
+        message = convert_message(sent, me, {})
+        if message is None:  # pragma: no cover - send_message returns a MessageView
+            raise UpstreamError("Bluesky returned an unexpected answer.")
+        return message
+
     # -- lists --
 
     async def get_lists(self, actor: str, *, limit: int, cursor: str | None) -> ListsResult:
@@ -1368,6 +1494,51 @@ def convert_feed(view: models.AppBskyFeedDefs.GeneratorView) -> FeedInfo:
         description=untrusted(view.description, DESCRIPTION_MAX_LEN),
         creator=convert_author(view.creator),
         like_count=view.like_count,
+    )
+
+
+MESSAGE_MAX_LEN = 1000
+
+
+def convert_message(view: object, me: str, handles: dict[str, str]) -> Message | None:
+    """A message or a deleted message; None for kinds we do not know."""
+    if isinstance(view, models.ChatBskyConvoDefs.MessageView):
+        text = untrusted(view.text, MESSAGE_MAX_LEN)
+        deleted = False
+    elif isinstance(view, models.ChatBskyConvoDefs.DeletedMessageView):
+        text, deleted = None, True
+    else:
+        return None
+    sender = view.sender.did
+    return Message(
+        id=view.id,
+        sender=handles.get(sender, sender),
+        from_me=sender == me,
+        sent_at=_dt(view.sent_at),
+        text=text,
+        deleted=deleted,
+    )
+
+
+def convert_conversation(view: models.ChatBskyConvoDefs.ConvoView, me: str) -> Conversation:
+    handles = {m.did: m.handle for m in view.members}
+    others = [
+        Author(
+            did=m.did,
+            handle=m.handle,
+            display_name=untrusted(m.display_name),
+            url=profile_web_url(m.handle),
+        )
+        for m in view.members
+        if m.did != me
+    ]
+    return Conversation(
+        id=view.id,
+        with_accounts=others,
+        unread=view.unread_count,
+        muted=view.muted,
+        is_request=view.status == "request",
+        last_message=convert_message(view.last_message, me, handles),
     )
 
 

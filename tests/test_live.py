@@ -352,3 +352,18 @@ async def test_analytics(live_settings: Settings, live_client: AtprotoBlueskyCli
         assert not one.is_error, one.content
         assert one.structured_content is not None
         assert one.structured_content["engagement"]["likes"] >= 0
+
+
+async def test_dm_reads(live_settings: Settings, live_client: AtprotoBlueskyClient) -> None:
+    """Reads only: a live test never messages a real person. Without DM access
+    on the app password, the error must say how to fix it."""
+    settings = live_settings.model_copy(update={"toolsets": frozenset({Toolset.CORE, Toolset.DM})})
+    async with Client(build_server(settings, client=live_client)) as mcp:
+        result = await mcp.call_tool("list_conversations", {"limit": 5})
+    if result.is_error:
+        block = result.content[0]
+        assert isinstance(block, TextContent)
+        assert "Allow access to your direct messages" in block.text, block.text
+    else:
+        assert result.structured_content is not None
+        assert "items" in result.structured_content

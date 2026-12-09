@@ -7,13 +7,15 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, TypeVar
 
-from bluesky_mcp.bluesky import NotFoundError, UpstreamError
+from bluesky_mcp.bluesky import InvalidRequestError, NotFoundError, UpstreamError
 from bluesky_mcp.models import (
     Account,
     AccountsResult,
     ActorInfo,
     Author,
     ContentLabel,
+    Conversation,
+    ConversationsResult,
     DraftPost,
     Embed,
     FeedInfo,
@@ -23,6 +25,8 @@ from bluesky_mcp.models import (
     ListResult,
     ListsResult,
     Me,
+    Message,
+    MessagesResult,
     Notification,
     NotificationsResult,
     Post,
@@ -169,6 +173,12 @@ class FakeBluesky:
     list_items: dict[tuple[str, str], str] = field(default_factory=dict[tuple[str, str], str])
     """(list URI, member DID) -> AT-URI of the list item record."""
     starter_packs: dict[str, StarterPackInfo] = field(default_factory=dict[str, StarterPackInfo])
+    conversations: list[Conversation] = field(default_factory=list[Conversation])
+    messages: dict[str, list[Message]] = field(default_factory=dict[str, list[Message]])
+    """By conversation id, newest first."""
+    closed_dms: set[str] = field(default_factory=set[str])
+    """DIDs that do not accept messages from you."""
+    dm_error: Exception | None = None
 
     def _record(self, name: str, **kwargs: Any) -> None:
         self.calls.append((name, kwargs))
@@ -457,6 +467,54 @@ class FakeBluesky:
 
     async def delete_list(self, uri: str) -> None:
         self._write("delete_list", uri=uri)
+
+    # -- direct messages --
+
+    def _dm(self, name: str, **kwargs: Any) -> None:
+        self._record(name, **kwargs)
+        if self.dm_error is not None:
+            raise self.dm_error
+
+    async def list_conversations(self, *, limit: int, cursor: str | None) -> ConversationsResult:
+        self._dm("list_conversations", limit=limit, cursor=cursor)
+        page, next_cursor = _paginate(self.conversations, limit, cursor)
+        return ConversationsResult(items=page, next_cursor=next_cursor)
+
+    async def get_messages(
+        self, conversation_id: str, *, limit: int, cursor: str | None
+    ) -> MessagesResult:
+        self._dm("get_messages", conversation_id=conversation_id, limit=limit, cursor=cursor)
+        found = [c for c in self.conversations if c.id == conversation_id]
+        if not found:
+            raise InvalidRequestError("Bluesky rejected the request: InvalidConvo")
+        page, next_cursor = _paginate(self.messages.get(conversation_id, []), limit, cursor)
+        return MessagesResult(conversation=found[0], items=page, next_cursor=next_cursor)
+
+    async def conversation_with(self, did: str, *, open_new: bool) -> Conversation | None:
+        self._dm("conversation_with", did=did, open_new=open_new)
+        for c in self.conversations:
+            if [a.did for a in c.with_accounts] == [did]:
+                return c
+        if not open_new:
+            return None
+        if did in self.closed_dms:
+            raise InvalidRequestError("This account does not accept messages from you.")
+        name = did.removeprefix("did:plc:")
+        opened = Conversation(id=f"c-{name}", with_accounts=[author(name)])
+        self.conversations.append(opened)
+        return opened
+
+    async def send_message(self, conversation_id: str, text: str) -> Message:
+        self._write("send_message", conversation_id=conversation_id, text=text)
+        sent = Message(
+            id=f"m{len(self.calls)}",
+            sender=ME.handle,
+            from_me=True,
+            sent_at=datetime.now(UTC),
+            text=untrusted(text),
+        )
+        self.messages.setdefault(conversation_id, []).insert(0, sent)
+        return sent
 
 
 def thread_with_replies(

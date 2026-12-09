@@ -16,6 +16,7 @@ from bluesky_mcp.bluesky import (
     InvalidRequestError,
     NotFoundError,
     RateLimitedError,
+    ScopeError,
     UpstreamError,
 )
 from bluesky_mcp.params import InvalidArgumentError
@@ -35,6 +36,8 @@ def to_tool_error(exc: Exception) -> ToolError:  # noqa: PLR0911
             return ToolError(f"Not found: {exc} Check the reference and try again.")
         case RateLimitedError():
             return ToolError(f"{exc} Do not retry immediately.")
+        case ScopeError():
+            return ToolError(f"Not allowed: {exc}")
         case AuthError():
             return ToolError(f"Authentication error: {exc}")
         case InvalidRequestError():

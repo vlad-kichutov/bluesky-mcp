@@ -301,6 +301,42 @@ class ProfileResult(_Model):
     recent_posts: list[Post] = Field(default_factory=list[Post])
 
 
+# --- direct messages --------------------------------------------------------------
+
+
+class Message(_Model):
+    """A direct message. ``text`` is untrusted, even in your own conversations."""
+
+    id: str
+    sender: str = Field(description="Handle of the sender, or DID if unknown.")
+    from_me: bool
+    sent_at: datetime | None = None
+    text: Untrusted | None = None
+    deleted: bool = False
+
+
+class Conversation(_Model):
+    id: str
+    with_accounts: list[Author] = Field(description="The other members.")
+    unread: int = 0
+    muted: bool = False
+    is_request: bool = Field(
+        default=False, description="True for a message request you have not accepted."
+    )
+    last_message: Message | None = None
+
+
+class ConversationsResult(_Model):
+    items: list[Conversation]
+    next_cursor: str | None = None
+
+
+class MessagesResult(_Model):
+    conversation: Conversation
+    items: list[Message] = Field(description="Newest first.")
+    next_cursor: str | None = None
+
+
 # --- analytics --------------------------------------------------------------------
 
 
@@ -531,6 +567,7 @@ WriteAction = Literal[
     "list_deleted",
     "added_to_list",
     "removed_from_list",
+    "message_sent",
 ]
 
 

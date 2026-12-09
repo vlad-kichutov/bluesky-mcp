@@ -43,6 +43,7 @@ WRITES = DESTRUCTIVE | {
     "unbookmark_post",
     "create_list",
     "add_to_list",
+    "send_message",
 }
 
 
