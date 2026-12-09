@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from datetime import UTC, datetime
 from typing import Any, cast
 
 import pytest
@@ -38,13 +39,16 @@ from bluesky_mcp.bluesky import (
 from bluesky_mcp.config import Settings
 from bluesky_mcp.models import (
     AccountsResult,
+    Engagement,
     EngagementResult,
     FeedsResult,
     ListResult,
     ListsResult,
+    PostStats,
     TrendsResult,
 )
 from bluesky_mcp.server import build_server
+from bluesky_mcp.tools.analytics import summarize
 from bluesky_mcp.untrusted import CLOSE_TAG, OPEN_TAG
 from tests.fakes import FakeBluesky
 
@@ -261,7 +265,14 @@ def test_list_surfaces(payload: str) -> None:
             feeds=[feed],
         )
     )
+    hostile = convert_post(hostile_post(payload))
+    post_stats = PostStats(post=hostile, engagement=Engagement(likes=1))
+    my_stats = summarize(
+        [hostile], days=30, now=hostile.indexed_at or datetime.now(UTC), complete=True
+    )
     for text, model in (
+        (render.post_stats(post_stats), post_stats),
+        (render.my_stats(my_stats), my_stats),
         (render.lists(lists), lists),
         (render.list_detail(detail), detail),
         (render.starter_pack(pack), pack),

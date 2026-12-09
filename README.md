@@ -112,6 +112,8 @@ The tables are generated from the server (`uv run python -m scripts.tool_docs`).
 | `add_to_list` | `lists` | `write` | write | Add an account to one of your lists; does nothing if it is already there. |
 | `remove_from_list` | `lists` | `full` | destructive | Remove an account from one of your lists; does nothing if it is not there. |
 | `delete_list` | `lists` | `full` | destructive | Delete one of your lists permanently; does nothing if it is already gone. |
+| `get_my_stats` | `analytics` | `read_only` | read | Summarize your posting and its engagement: totals, top posts, best hours. |
+| `get_post_stats` | `analytics` | `read_only` | read | Show a post's likes, reposts, replies and quotes, and how it compares. |
 
 | Prompt | Lowest mode | What it does |
 |---|---|---|

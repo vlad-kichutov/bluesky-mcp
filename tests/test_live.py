@@ -334,3 +334,21 @@ async def test_lists_round_trip(
         finally:
             deleted = await eventually(mcp, "delete_list", {"list": uri})
         assert deleted["changed"] is True
+
+
+async def test_analytics(live_settings: Settings, live_client: AtprotoBlueskyClient) -> None:
+    settings = live_settings.model_copy(
+        update={"toolsets": frozenset({Toolset.CORE, Toolset.ANALYTICS})}
+    )
+    async with Client(build_server(settings, client=live_client)) as mcp:
+        stats = await mcp.call_tool("get_my_stats", {"days": 30})
+        assert not stats.is_error, stats.content
+        assert stats.structured_content is not None
+        assert stats.structured_content["followers"] is not None
+        feed = await mcp.call_tool("get_profile", {"actor": "bsky.app"})
+        assert feed.structured_content is not None
+        url = feed.structured_content["recent_posts"][0]["url"]
+        one = await mcp.call_tool("get_post_stats", {"post": url})
+        assert not one.is_error, one.content
+        assert one.structured_content is not None
+        assert one.structured_content["engagement"]["likes"] >= 0

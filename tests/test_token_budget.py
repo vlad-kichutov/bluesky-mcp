@@ -23,6 +23,7 @@ TOOLSET_CHAR_BUDGET: dict[Toolset, int] = {
     Toolset.SOCIAL: 5_000,
     Toolset.FEEDS: 3_500,
     Toolset.LISTS: 4_000,
+    Toolset.ANALYTICS: 1_500,
 }
 """What turning on each extra toolset adds, tools plus its line of instructions."""
 TOOL_CHAR_BUDGET = 1_800

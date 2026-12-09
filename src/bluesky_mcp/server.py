@@ -16,6 +16,7 @@ from bluesky_mcp.media import MediaConfig
 from bluesky_mcp.prompts import register_prompts
 from bluesky_mcp.safety import AuditLog, PreviewStore, WriteBudget, WriteSafety
 from bluesky_mcp.schema import compact_input_schema
+from bluesky_mcp.tools.analytics import register_analytics_tools
 from bluesky_mcp.tools.feeds import register_feed_tools
 from bluesky_mcp.tools.lists import register_list_tools
 from bluesky_mcp.tools.read import register_read_tools
@@ -130,6 +131,8 @@ def build_server(
         register_feed_tools(server, client, kit)
     if Toolset.LISTS in settings.toolsets:
         register_list_tools(server, client, kit, full=full)
+    if Toolset.ANALYTICS in settings.toolsets:
+        register_analytics_tools(server, client)
     logger.debug(
         "server built",
         extra={"mode": settings.mode.value, "toolsets": sorted(settings.toolsets)},

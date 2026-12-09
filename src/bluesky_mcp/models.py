@@ -301,6 +301,65 @@ class ProfileResult(_Model):
     recent_posts: list[Post] = Field(default_factory=list[Post])
 
 
+# --- analytics --------------------------------------------------------------------
+
+
+class Engagement(_Model):
+    likes: int = 0
+    reposts: int = 0
+    replies: int = 0
+    quotes: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.likes + self.reposts + self.replies + self.quotes
+
+
+class PostStats(_Model):
+    """Engagement of one post, and how it compares with your recent posts."""
+
+    post: Post
+    engagement: Engagement
+    age_hours: float | None = Field(default=None, description="Hours since it was posted.")
+    per_hour: float | None = Field(default=None, description="Engagement per hour of age.")
+    your_median: float | None = Field(
+        default=None,
+        description="Median engagement of your recent posts; set for your own posts only.",
+    )
+    vs_your_median: float | None = Field(
+        default=None, description="This post's engagement divided by your median."
+    )
+
+
+class TopPost(_Model):
+    url: str
+    text: Untrusted | None = None
+    created_at: datetime | None = None
+    engagement: Engagement
+
+
+class MyStats(_Model):
+    """Your activity and the engagement it got over a period. Times are in UTC."""
+
+    days: int
+    since: datetime
+    posts: int = Field(description="Your own posts, not counting replies.")
+    replies: int
+    reposts: int = Field(description="Posts by others that you reposted.")
+    received: Engagement = Field(description="Engagement on your posts and replies.")
+    average_per_post: float
+    followers: int | None = None
+    following: int | None = None
+    top_posts: list[TopPost] = Field(description="Most engaged posts and replies, best first.")
+    posts_by_weekday: dict[str, int] = Field(description="Posts and replies per weekday (UTC).")
+    posts_by_hour: dict[int, int] = Field(description="Posts and replies per hour of day (UTC).")
+    best_hours: list[int] = Field(
+        description="Hours (UTC) whose posts got the most engagement on average."
+    )
+    scanned: int = Field(description="Items of your feed read.")
+    complete: bool = Field(description="False if the period had more posts than were read.")
+
+
 # --- writing ----------------------------------------------------------------------
 
 FacetType = Literal["link", "mention", "tag"]

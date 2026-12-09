@@ -16,18 +16,21 @@ from bluesky_mcp.models import (
     AccountsResult,
     Author,
     Embed,
+    Engagement,
     EngagementResult,
     Facet,
     FeedsResult,
     ListInfo,
     ListResult,
     ListsResult,
+    MyStats,
     Notification,
     NotificationsResult,
     Post,
     PostInfo,
     PostPreview,
     PostsResult,
+    PostStats,
     PreviewPart,
     Profile,
     ProfileResult,
@@ -487,6 +490,53 @@ def trends(result: TrendsResult) -> str:
         suffix = f" ({', '.join(meta)})" if meta else ""
         lines.append(f"[{i}] {_u(t.topic)}{suffix}" + (f" {t.url}" if t.url else ""))
     return "Trending on Bluesky:\n" + "\n".join(lines)
+
+
+def _engagement(e: Engagement) -> str:
+    return f"{e.likes} likes, {e.reposts} reposts, {e.replies} replies, {e.quotes} quotes"
+
+
+def post_stats(s: PostStats) -> str:
+    lines = [
+        post(s.post),
+        "",
+        f"Engagement: {_engagement(s.engagement)} ({s.engagement.total} in all)",
+    ]
+    if s.age_hours is not None:
+        rate = f", {s.per_hour:.1f} per hour" if s.per_hour is not None else ""
+        lines.append(f"Age: {s.age_hours:.1f} hours{rate}")
+    if s.your_median is not None:
+        ratio = f" ({s.vs_your_median:.1f}x)" if s.vs_your_median is not None else ""
+        lines.append(f"Your recent posts' median: {s.your_median:g}{ratio}")
+    return "\n".join(lines)
+
+
+def my_stats(s: MyStats) -> str:
+    lines = [
+        f"Your last {s.days} days (since {s.since:%Y-%m-%d}, times in UTC):",
+        f"- {s.posts} posts, {s.replies} replies, {s.reposts} reposts",
+        f"- Received: {_engagement(s.received)}",
+        f"- Average engagement per post or reply: {s.average_per_post:.1f}",
+    ]
+    if s.followers is not None:
+        lines.append(f"- Followers: {s.followers}, following: {s.following}")
+    if not s.complete:
+        lines.append(f"- Only the latest {s.scanned} items were read; older ones are left out.")
+    if s.top_posts:
+        lines.append("\nTop posts:")
+        for i, t in enumerate(s.top_posts, 1):
+            day = f"{t.created_at:%Y-%m-%d} " if t.created_at else ""
+            lines.append(f"[{i}] {day}{t.engagement.total} · {_u(t.text)} {t.url}")
+    if s.posts_by_weekday:
+        days = ", ".join(f"{d} {n}" for d, n in s.posts_by_weekday.items() if n)
+        lines.append(f"\nPosts by weekday: {days}")
+        hours = ", ".join(f"{h:02d}h {n}" for h, n in s.posts_by_hour.items() if n)
+        lines.append(f"Posts by hour: {hours}")
+    if s.best_hours:
+        lines.append(
+            "Best hours by average engagement: " + ", ".join(f"{h:02d}h" for h in s.best_hours)
+        )
+    return "\n".join(lines)
 
 
 CONFIRM_TEXT_LIMIT = 500

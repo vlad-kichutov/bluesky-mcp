@@ -24,6 +24,9 @@ All notable changes to this project are documented here. The format follows
 - `lists` toolset: `get_lists`, `get_list`, `get_starter_pack`, `create_list`,
   `add_to_list`, and in `full` mode `remove_from_list` and `delete_list` (both
   ask the user first). Adding to a moderation list always asks.
+- `analytics` toolset: `get_my_stats` (totals, top posts and posting hours over
+  up to 90 days, reading at most 500 feed items) and `get_post_stats` (a post's
+  engagement, compared with your recent posts when it is yours).
 
 ### Changed
 
