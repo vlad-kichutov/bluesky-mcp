@@ -5,7 +5,8 @@
 
 Credentials: ``ant auth login`` or ``ANTHROPIC_API_KEY`` (the SDK finds either).
 The model sees exactly what an MCP client would send: the server instructions as
-the system prompt and every tool of the ``full`` mode. Nothing touches Bluesky:
+the system prompt and every tool of the ``full`` mode in the chosen toolsets
+(``--toolsets``, as BLUESKY_TOOLSETS; tasks of other toolsets are skipped). Nothing touches Bluesky:
 the server runs with a fake client and only its tool list is used.
 """
 
@@ -26,7 +27,7 @@ from mcp import Client
 
 from bluesky_mcp.bluesky import BlueskyClient
 from bluesky_mcp.config import Mode, load_settings
-from bluesky_mcp.server import INSTRUCTIONS, build_server
+from bluesky_mcp.server import build_server
 from evals.tasks import RESULTS_DIR, Call, Task, Turn, load_tasks, score
 
 DEFAULT_MODELS = ("claude-sonnet-5-5", "claude-haiku-5-5")
@@ -40,15 +41,19 @@ CLIENT_CONTEXT = (
 _FAKE_ENV = {"BLUESKY_HANDLE": "me.bsky.social", "BLUESKY_APP_PASSWORD": "aaaa-bbbb-cccc-dddd"}
 
 
-async def server_tools() -> list[ToolParam]:
-    """Tools as an MCP client would pass them to the model."""
-    settings = load_settings(_FAKE_ENV).model_copy(update={"mode": Mode.FULL})
-    async with Client(build_server(settings, client=cast(BlueskyClient, _NoBluesky()))) as client:
+async def server_tools(toolsets: str = "core") -> tuple[list[ToolParam], str, frozenset[str]]:
+    """Tools and instructions as an MCP client would pass them to the model, and the
+    toolsets that are on."""
+    env = {**_FAKE_ENV, "BLUESKY_TOOLSETS": toolsets}
+    settings = load_settings(env).model_copy(update={"mode": Mode.FULL})
+    server = build_server(settings, client=cast(BlueskyClient, _NoBluesky()))
+    async with Client(server) as client:
         tools = (await client.list_tools()).tools
-    return [
+    params = [
         ToolParam(name=t.name, description=t.description or "", input_schema=t.input_schema)
         for t in tools
     ]
+    return params, server.instructions or "", frozenset(t.value for t in settings.toolsets)
 
 
 class _NoBluesky:
@@ -88,12 +93,16 @@ def _turn_messages(turn: Turn, tool_id: str) -> list[MessageParam]:
 
 
 async def run_trial(
-    client: anthropic.AsyncAnthropic, model: str, tools: list[ToolParam], task: Task
+    client: anthropic.AsyncAnthropic,
+    model: str,
+    tools: list[ToolParam],
+    instructions: str,
+    task: Task,
 ) -> dict[str, Any]:
     response = await client.messages.create(
         model=model,
         max_tokens=16000,
-        system=INSTRUCTIONS + CLIENT_CONTEXT,
+        system=instructions + CLIENT_CONTEXT,
         tools=tools,
         tool_choice={"type": "auto"},
         messages=build_messages(task),
@@ -114,13 +123,13 @@ async def run_trial(
 
 
 async def description_tokens(
-    client: anthropic.AsyncAnthropic, model: str, tools: list[ToolParam]
+    client: anthropic.AsyncAnthropic, model: str, tools: list[ToolParam], instructions: str
 ) -> int:
     """Tokens that tool definitions and instructions add to every request."""
     probe: list[MessageParam] = [{"role": "user", "content": "hi"}]
     bare = await client.messages.count_tokens(model=model, messages=probe)
     full = await client.messages.count_tokens(
-        model=model, messages=probe, system=INSTRUCTIONS, tools=tools
+        model=model, messages=probe, system=instructions, tools=tools
     )
     return full.input_tokens - bare.input_tokens
 
@@ -129,6 +138,7 @@ async def run_model(
     client: anthropic.AsyncAnthropic,
     model: str,
     tools: list[ToolParam],
+    instructions: str,
     tasks: list[Task],
     trials: int,
     concurrency: int,
@@ -138,7 +148,7 @@ async def run_model(
     async def one(task: Task) -> dict[str, Any]:
         async with gate:
             try:
-                return await run_trial(client, model, tools, task)
+                return await run_trial(client, model, tools, instructions, task)
             except anthropic.APIError as exc:  # recorded as a failed trial, run continues
                 return {"tool_ok": False, "args_ok": False, "detail": f"API error: {exc}"}
 
@@ -151,7 +161,7 @@ async def run_model(
         per_task[task.id]["trials"].append(outcome)
     return {
         "model": model,
-        "description_tokens": await description_tokens(client, model, tools),
+        "description_tokens": await description_tokens(client, model, tools, instructions),
         "summary": summarize(per_task),
         "tasks": per_task,
     }
@@ -191,6 +201,9 @@ async def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--trials", type=int, default=3)
     parser.add_argument("--concurrency", type=int, default=8)
     parser.add_argument("--task", action="append", help="Only these task ids (for debugging).")
+    parser.add_argument(
+        "--toolsets", default="core", help="As BLUESKY_TOOLSETS, e.g. core or all,dm."
+    )
     args = parser.parse_args(argv)
 
     for noisy in ("httpx", "httpx2"):  # one INFO line per request
@@ -198,12 +211,16 @@ async def main(argv: list[str] | None = None) -> None:
     tasks = load_tasks()
     if args.task:
         tasks = [t for t in tasks if t.id in set(args.task)]
-    tools = await server_tools()
+    tools, instructions, toolsets = await server_tools(args.toolsets)
+    tasks = [t for t in tasks if t.toolset in toolsets]
     RESULTS_DIR.mkdir(exist_ok=True)
     async with anthropic.AsyncAnthropic() as client:
         for model in args.model or DEFAULT_MODELS:
-            result = await run_model(client, model, tools, tasks, args.trials, args.concurrency)
+            result = await run_model(
+                client, model, tools, instructions, tasks, args.trials, args.concurrency
+            )
             result["label"] = args.label
+            result["toolsets"] = sorted(toolsets)
             result["date"] = datetime.now(UTC).isoformat(timespec="seconds")
             path = RESULTS_DIR / f"{args.label}-{model}.json"
             path.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")

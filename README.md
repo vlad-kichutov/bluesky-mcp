@@ -202,6 +202,9 @@ about 770 more tokens per request.
 | release | claude-haiku-5-5 | 40 | 100% | 100% | 98% | 3,529 tokens |
 | media | claude-sonnet-5-5 | 46 | 100% | 100% | 98% | 4,295 tokens |
 | media | claude-haiku-5-5 | 46 | 100% | 100% | 99% | 4,295 tokens |
+| m6-core | claude-sonnet-5-5 | 46 | 100% | 100% | 98% | 4,300 tokens |
+| m6-core | claude-haiku-5-5 | 46 | 100% | 100% | 100% | 4,300 tokens |
+| m6-all | claude-sonnet-5-5 | 75 | 100% | 99% | 96% | 9,574 tokens |
 
 Each task runs 3 times; held-out = 10 tasks never used to tune descriptions. Arguments counts a trial only if the tool is also right.
 <!-- eval:end -->

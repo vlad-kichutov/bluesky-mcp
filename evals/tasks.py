@@ -48,6 +48,8 @@ class Task:
     forbid: tuple[str, ...]
     args: dict[str, Any]
     history: tuple[Turn, ...]
+    toolset: str = "core"
+    """The tools it needs; the runner skips it when that toolset is off."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +92,7 @@ def load_tasks(path: Path = TASKS_FILE) -> list[Task]:
                 forbid=tuple(raw.get("forbid", [])),
                 args=raw.get("args", {}),
                 history=history,
+                toolset=raw.get("toolset", "core"),
             )
         )
     return tasks

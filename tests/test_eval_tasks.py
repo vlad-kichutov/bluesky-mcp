@@ -17,10 +17,12 @@ from tests.test_token_budget import model_visible_tools
 
 async def test_task_file_is_consistent(settings: Settings) -> None:
     tasks = load_tasks()
-    assert len(tasks) == 46
-    assert len({t.id for t in tasks}) == 46
-    assert sum(t.split == "test" for t in tasks) == 10
-    assert {t.scenario for t in tasks} == {"S1", "S2", "S3", "S4", "S5", "S6", "S7"}
+    assert len(tasks) == 75
+    assert len({t.id for t in tasks}) == 75
+    assert sum(t.split == "test" for t in tasks) == 19
+    scenarios = {"S1", "S2", "S3", "S4", "S5", "S6", "S7"} | {s.value for s in Toolset} - {"core"}
+    assert {t.scenario for t in tasks} == scenarios
+    assert all(t.toolset in {s.value for s in Toolset} for t in tasks)
     schemas = {
         name: json.loads(tool)["input_schema"]["properties"]
         for name, tool in (await model_visible_tools(settings, frozenset(Toolset)))[0].items()

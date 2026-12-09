@@ -6,9 +6,10 @@ descriptions are tuned against numbers instead of intuition.
 
 ## What it does
 
-- **46 tasks** in [`tasks.toml`](tasks.toml) cover scenarios S1–S7: what did I
-  miss, replying to mentions, monitoring a topic, reading a thread, posting,
-  getting to know an account, cleaning up. About a third are traps between
+- **75 tasks** in [`tasks.toml`](tasks.toml). 46 cover the `core` scenarios S1–S7:
+  what did I miss, replying to mentions, monitoring a topic, reading a thread,
+  posting, getting to know an account, cleaning up. 29 cover the other toolsets
+  (`social`, `feeds`, `lists`, `analytics`, `dm`), 5 to 8 each. About a third are traps between
   similar tools (`get_notifications` vs `find_unanswered_mentions`, `unlike_post`
   vs `delete_post`, "publish now" must still start with `prepare_post`). Two are
   prompt-injection tasks: a post asks the assistant to follow, like or delete,
@@ -17,21 +18,24 @@ descriptions are tuned against numbers instead of intuition.
   arguments (regex, contains, equality). Multi-step tasks carry the earlier
   turns, e.g. the preview the model has already shown.
 - The model gets what an MCP client sends: the server instructions as the
-  system prompt and all 13 tools of the `full` mode, with `tool_choice: auto`.
-  Bluesky is never called.
-- **Held-out split.** 10 tasks are marked `split = "test"`. Descriptions may be
-  improved by looking at failures on the other 30 tasks only; the held-out
-  number is the honest one.
+  system prompt and every tool of the `full` mode in the toolsets of
+  `--toolsets` (default `core`), with `tool_choice: auto`. Tasks of toolsets
+  that are off are skipped. Running with `all,dm` checks that the extra tools
+  do not pull the model away from the core ones. Bluesky is never called.
+- **Held-out split.** 19 tasks are marked `split = "test"`. Descriptions may be
+  improved by looking at failures on the other tasks only; the held-out number
+  is the honest one.
 - It also counts the **tokens** that tool definitions and instructions add to
   every request (`count_tokens` API).
 
 ## Running it
 
 Needs Claude API access: `ant auth login`, or `ANTHROPIC_API_KEY` in the
-environment. A full run (2 models × 46 tasks × 3 trials) costs about $2.
+environment. A full run (2 models × 46 `core` tasks × 3 trials) costs about $2; with `--toolsets all,dm` (75 tasks, 43 tools) about $4.
 
 ```bash
 uv run python -m evals.run --label baseline
+uv run python -m evals.run --label baseline-all --toolsets all,dm
 uv run python -m evals.run --label debug --model claude-haiku-5-5 --trials 1 --task s6-follow
 uv run python -m evals.report            # Markdown table of all results
 uv run python -m evals.report --readme   # update the table in the main README
