@@ -27,7 +27,9 @@ All of these are enforced by the server. Tool annotations (`readOnlyHint`,
 
 1. **Modes** (`BLUESKY_MODE`). `read_only` (default) registers no write tools at
    all; `write` adds `prepare_post`, `publish_post`, `like_post`, `follow_user`;
-   `full` adds `unlike_post`, `unfollow_user`, `delete_post`. A tool that is not
+   `full` adds `unlike_post`, `unfollow_user`, `delete_post`. Toolsets
+   (`BLUESKY_TOOLSETS`) add more groups of tools under the same modes; only `core`
+   is on by default, and `dm` is never turned on by `all`. A tool that is not
    registered cannot be called, whatever the model is told.
 2. **Preview → commit** (T1, T2). `publish_post` takes no text, only a
    `preview_id` from `prepare_post`. The id is the SHA-256 of exactly what will be
@@ -70,7 +72,9 @@ All of these are enforced by the server. Tool annotations (`readOnlyHint`,
    account password is never used. The password is masked in logs; the session
    lives only in memory; stdout carries only MCP messages.
 7. **Write budget** (T4). At most `BLUESKY_WRITE_BUDGET_PER_HOUR` records
-   (default 30) in any sliding hour; each post of a thread counts. Writes are not
+   (default 30) in any sliding hour; each post of a thread counts, and so do
+   reposts and blocks. Private actions that write no public record (mutes, read
+   markers) are audited but not counted. Writes are not
    retried after network errors, because the first attempt may have succeeded.
 8. **Audit log.** Every write attempt is logged with time, tool, target, preview
    hash and result (`ok`, `error`, `declined`, `refused`), including attempts

@@ -32,6 +32,21 @@ class Mode(StrEnum):
     FULL = "full"
 
 
+class Toolset(StrEnum):
+    """Groups of tools. ``core`` is always on; the others are opt-in."""
+
+    CORE = "core"
+    SOCIAL = "social"
+    FEEDS = "feeds"
+    LISTS = "lists"
+    ANALYTICS = "analytics"
+    DM = "dm"
+
+
+ALL_TOOLSETS = frozenset(Toolset) - {Toolset.DM}
+"""What ``all`` turns on. Direct messages are private, so ``dm`` is never implied."""
+
+
 class ConfigError(Exception):
     """Configuration is missing or invalid. The message never contains secret values."""
 
@@ -50,6 +65,7 @@ class Settings(BaseModel):
     log_level: LogLevel = "INFO"
     media_dir: Path | None = None
     require_alt: bool = True
+    toolsets: frozenset[Toolset] = frozenset({Toolset.CORE})
 
     @field_validator("handle", mode="before")
     @classmethod
@@ -83,6 +99,23 @@ class Settings(BaseModel):
             raise ValueError("must be an existing folder")
         return value
 
+    @field_validator("toolsets", mode="before")
+    @classmethod
+    def _parse_toolsets(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        names = {n.strip().lower() for n in value.split(",") if n.strip()}
+        chosen: set[Toolset] = {Toolset.CORE}
+        for name in names:
+            if name == "all":
+                chosen |= ALL_TOOLSETS
+            elif name in Toolset._value2member_map_:
+                chosen.add(Toolset(name))
+            else:
+                known = ", ".join(t.value for t in Toolset)
+                raise ValueError(f"unknown toolset {name!r}; use all or any of: {known}")
+        return frozenset(chosen)
+
     @field_validator("mode", mode="before")
     @classmethod
     def _normalize_mode(cls, value: object) -> object:
@@ -99,6 +132,7 @@ _FIELDS: dict[str, str] = {
     "log_level": "LOG_LEVEL",
     "media_dir": "MEDIA_DIR",
     "require_alt": "REQUIRE_ALT",
+    "toolsets": "TOOLSETS",
 }
 
 _REQUIRED = ("handle", "app_password")

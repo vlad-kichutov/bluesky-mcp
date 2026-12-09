@@ -13,15 +13,10 @@ No ``from __future__ import annotations``: see ``tools/read.py``.
 """
 
 import asyncio
-from collections.abc import Awaitable, Callable, Generator
-from contextlib import contextmanager
-from typing import Annotated, Any, Literal, TypeVar, cast
+from typing import Annotated, TypeVar
 
 from mcp.server.mcpserver import (
-    AcceptedElicitation,
     Context,
-    Elicit,
-    ElicitationResult,
     MCPServer,
     Resolve,
 )
@@ -65,53 +60,35 @@ from bluesky_mcp.models import (
     PublishResult,
     ReplyRule,
     StrongRef,
-    WriteAction,
     WriteResult,
 )
 from bluesky_mcp.params import InvalidArgumentError
 from bluesky_mcp.refs import parse_post, post_web_url, profile_web_url
 from bluesky_mcp.safety import (
-    ConfirmationError,
-    DeclinedError,
     NotAllowedError,
     PreviewError,
-    StateChangedError,
-    WriteRefusedError,
     WriteSafety,
     preview_id_of,
 )
 from bluesky_mcp.tools.common import resolve_actor_did, resolve_post_uri, tool_result
 from bluesky_mcp.tools.errors import translate_errors
+from bluesky_mcp.tools.writekit import (
+    REQUIRES_USER,
+    ActorArg,
+    Answer,
+    Ask,
+    NotAsked,
+    PostArg,
+    WriteKit,
+    write_annotations,
+)
 from bluesky_mcp.untrusted import strip_invisible
 
 T = TypeVar("T")
 
-REQUIRES_USER: dict[str, Any] = {"anthropic/requiresUserInteraction": True}
 PREPARE = ToolAnnotations(read_only_hint=True, open_world_hint=True)
-CONFIRM_TEXT_LIMIT = 500
-"""Characters of an existing post shown in a confirmation message."""
+_annotations = write_annotations
 
-
-def _annotations(*, destructive: bool, idempotent: bool) -> ToolAnnotations:
-    return ToolAnnotations(
-        read_only_hint=False,
-        destructive_hint=destructive,
-        idempotent_hint=idempotent,
-        open_world_hint=True,
-    )
-
-
-PostArg = Annotated[
-    str, Field(min_length=1, max_length=2048, description="bsky.app post URL or AT-URI.")
-]
-ActorArg = Annotated[
-    str,
-    Field(
-        min_length=1,
-        max_length=2048,
-        description="Handle (alice.bsky.social), DID or bsky.app profile URL.",
-    ),
-]
 LangCode = Annotated[str, Field(pattern=r"^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*$")]
 
 
@@ -143,43 +120,7 @@ class LinkCardArg(BaseModel):
     post: int = Field(default=1, ge=1, le=MAX_PARTS, description="Thread post; 1 is the first.")
 
 
-# --- confirmation -----------------------------------------------------------------
-
-
-class Confirmation(BaseModel):
-    """What the user is asked. Elicitation schemas must be flat primitives."""
-
-    confirm: bool = Field(
-        default=True, title="Confirm", description="Leave checked and accept to go ahead."
-    )
-
-
-class NotAsked(BaseModel):
-    """A resolver's answer when it did not ask the user.
-
-    ``not_needed``: no confirmation is due (nothing to do, or a safe write) or the
-    resolver could not look the target up; the tool body checks again and refuses
-    if it is about to make a write that should have been confirmed.
-    """
-
-    reason: Literal["not_needed", "unsupported"]
-
-
-Ask = Elicit[Confirmation] | NotAsked
-Answer = ElicitationResult[Confirmation]
-
-
-def client_can_elicit(ctx: Context) -> bool:
-    """True if the client declared form elicitation (a bare capability counts)."""
-    caps = ctx.client_capabilities
-    elicitation = caps.elicitation if caps is not None else None
-    return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
-
-
-def _excerpt(info: PostInfo) -> str:
-    text = info.text.untrusted if info.text else "(no text)"
-    text = text if len(text) <= CONFIRM_TEXT_LIMIT else text[:CONFIRM_TEXT_LIMIT] + "…"
-    return render.quoted(text)
+_excerpt = render.excerpt
 
 
 def register_write_tools(  # noqa: PLR0915
@@ -193,115 +134,19 @@ def register_write_tools(  # noqa: PLR0915
     """Register the write tools: always the safe ones, the destructive ones if ``full``."""
     media = media or MediaConfig()
 
-    def ask(ctx: Context, message: str, *, dangerous: bool) -> Ask:
-        if not (dangerous or safety.require_confirmation):
-            return NotAsked(reason="not_needed")
-        if not client_can_elicit(ctx):
-            return NotAsked(reason="unsupported")
-        return Elicit(strip_invisible(message), Confirmation)
-
-    def check(answer: Answer, *, dangerous: bool) -> None:
-        """Raise unless the write may go ahead.
-
-        Call it right before writing: the resolver ran earlier and may have seen an
-        older state (the AppView lags), so ``not_needed`` is refused for any write
-        that must be confirmed.
-        """
-        if isinstance(answer, AcceptedElicitation):
-            # The resolver may inject NotAsked instead of an elicited Confirmation.
-            data = cast(object, answer.data)
-            if isinstance(data, NotAsked):
-                if data.reason == "unsupported":
-                    if safety.require_confirmation:
-                        raise ConfirmationError(
-                            "BLUESKY_REQUIRE_CONFIRMATION is on, but this client cannot ask "
-                            "the user to confirm (it does not support elicitation). "
-                            "Nothing was written."
-                        )
-                    return
-                if dangerous or safety.require_confirmation:
-                    raise StateChangedError(
-                        "The target changed while this call was being prepared (Bluesky "
-                        "shows changes after a short delay), so the user was not asked. "
-                        "Nothing was written. Call the tool again."
-                    )
-                return
-            if isinstance(data, Confirmation) and data.confirm:
-                return
-        raise DeclinedError(
-            "The user did not confirm. Nothing was written. "
-            "Do not retry unless the user asks again."
-        )
-
-    @contextmanager
-    def audited(tool: str, target: str, preview_id: str | None = None) -> Generator[None]:
-        """Audit refusals and failures of a write; successes are audited by the caller."""
-        try:
-            yield
-        except DeclinedError:
-            safety.audit.record(tool=tool, target=target, preview_id=preview_id, result="declined")
-            raise
-        except (WriteRefusedError, InvalidArgumentError) as exc:
-            safety.audit.record(
-                tool=tool,
-                target=target,
-                preview_id=preview_id,
-                result="refused",
-                detail=type(exc).__name__,
-            )
-            raise
-        except BaseException as exc:
-            # Network errors, bugs, and the client cancelling the call: every
-            # attempt that may have reached Bluesky is on record.
-            safety.audit.record(
-                tool=tool,
-                target=target,
-                preview_id=preview_id,
-                result="error",
-                detail=type(exc).__name__,
-            )
-            raise
-
-    async def write_one(tool: str, target: str, op: Callable[[], Awaitable[T]]) -> T:
-        """Spend one write from the budget and run ``op``, auditing the outcome."""
-        safety.budget.reserve(1)
-        result = await op()
-        safety.audit.record(
-            tool=tool,
-            target=target,
-            result="ok",
-            record_uri=result if isinstance(result, str) else None,
-        )
-        return result
-
-    def write_result(
-        action: WriteAction,
-        target: str,
-        url: str | None,
-        *,
-        changed: bool,
-        record_uri: str | None = None,
-    ) -> CallToolResult:
-        result = WriteResult(
-            action=action,
-            target=target,
-            url=url,
-            changed=changed,
-            record_uri=record_uri,
-            budget_left=safety.budget.remaining(),
-        )
-        return tool_result(result, render.write_result(result))
+    kit = WriteKit(client, safety)
+    ask, check, audited, write_one, write_result, lookup = (
+        kit.ask,
+        kit.check,
+        kit.audited,
+        kit.write_one,
+        kit.result,
+        kit.lookup,
+    )
 
     async def require_own(uri: str) -> None:
         if parse_post(uri).repo != (await client.me()).did:
             raise NotAllowedError("delete_post can only delete your own posts.")
-
-    async def lookup(fn: Callable[[], Awaitable[T]]) -> T | None:
-        """Run a resolver's lookup; ``None`` if it fails (the tool body reports it)."""
-        try:
-            return await fn()
-        except (BlueskyError, InvalidArgumentError, WriteRefusedError):
-            return None
 
     async def own_post_or_none(uri: str) -> PostInfo | None:
         try:

@@ -117,6 +117,20 @@ class Profile(_Model):
     muted: bool = False
 
 
+class Account(_Model):
+    """An account in a list (followers, likes, search), with its relationship to you."""
+
+    did: str
+    handle: str
+    url: str
+    display_name: Untrusted | None = None
+    bio: Untrusted | None = None
+    you_follow: bool = False
+    follows_you: bool = False
+    muted: bool = False
+    you_block: bool = False
+
+
 NotificationType = Literal["mention", "reply", "quote", "follow", "like", "repost"]
 
 
@@ -168,6 +182,27 @@ class UnansweredMentionsResult(_Model):
     truncated: bool = Field(
         description="True if older notifications in the period were not checked."
     )
+
+
+FollowListKind = Literal["followers", "following", "known_followers"]
+
+
+class AccountsResult(_Model):
+    items: list[Account]
+    next_cursor: str | None = None
+
+
+EngagementKind = Literal["likes", "reposts", "quotes"]
+
+
+class EngagementResult(_Model):
+    """Who engaged with a post: accounts for likes and reposts, posts for quotes."""
+
+    kind: EngagementKind
+    post_url: str
+    accounts: list[Account] = Field(default_factory=list[Account])
+    posts: list[Post] = Field(default_factory=list["Post"])
+    next_cursor: str | None = None
 
 
 class PostsResult(_Model):
@@ -293,6 +328,7 @@ class PostInfo(_Model):
     text: Untrusted | None = None
     root: StrongRef | None = Field(default=None, description="Thread root if this is a reply.")
     my_like_uri: str | None = None
+    my_repost_uri: str | None = None
 
 
 class ActorInfo(_Model):
@@ -301,6 +337,8 @@ class ActorInfo(_Model):
     did: str
     handle: str
     my_follow_uri: str | None = None
+    muted: bool = False
+    my_block_uri: str | None = None
 
 
 class PreviewPart(_Model):
@@ -339,7 +377,20 @@ class PublishResult(_Model):
     budget_left: int = Field(description="Writes left in the current hour.")
 
 
-WriteAction = Literal["liked", "unliked", "followed", "unfollowed", "deleted"]
+WriteAction = Literal[
+    "liked",
+    "unliked",
+    "followed",
+    "unfollowed",
+    "deleted",
+    "reposted",
+    "unreposted",
+    "muted",
+    "unmuted",
+    "blocked",
+    "unblocked",
+    "marked_read",
+]
 
 
 class WriteResult(_Model):

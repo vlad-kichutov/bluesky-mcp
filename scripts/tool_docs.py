@@ -18,7 +18,7 @@ from mcp import Client
 from mcp.types import Prompt, Tool
 
 from bluesky_mcp.bluesky import BlueskyClient
-from bluesky_mcp.config import Mode, load_settings
+from bluesky_mcp.config import Mode, Toolset, load_settings
 from bluesky_mcp.server import build_server
 
 README = Path(__file__).resolve().parents[1] / "README.md"
@@ -34,8 +34,10 @@ class _NoBluesky:
         raise RuntimeError(f"docs generation tried to call Bluesky ({name})")
 
 
-async def _listing(mode: Mode) -> tuple[list[Tool], list[Prompt]]:
-    settings = load_settings(_ENV).model_copy(update={"mode": mode})
+async def _listing(
+    mode: Mode, toolsets: frozenset[Toolset] = frozenset(Toolset)
+) -> tuple[list[Tool], list[Prompt]]:
+    settings = load_settings(_ENV).model_copy(update={"mode": mode, "toolsets": toolsets})
     server = build_server(settings, client=cast(BlueskyClient, _NoBluesky()))
     async with Client(server) as client:
         return (await client.list_tools()).tools, (await client.list_prompts()).prompts
@@ -43,6 +45,16 @@ async def _listing(mode: Mode) -> tuple[list[Tool], list[Prompt]]:
 
 def _first_mode(names_by_mode: dict[Mode, set[str]], name: str) -> str:
     return next(m.value for m in MODES if name in names_by_mode[m])
+
+
+async def _toolset_of() -> dict[str, Toolset]:
+    """The toolset each tool belongs to: core first, then the one that adds it."""
+    owner: dict[str, Toolset] = {}
+    for toolset in Toolset:
+        tools, _ = await _listing(Mode.FULL, frozenset({Toolset.CORE, toolset}))
+        for tool in tools:
+            owner.setdefault(tool.name, toolset)
+    return owner
 
 
 def _cell(text: str | None) -> str:
@@ -55,10 +67,11 @@ async def render() -> str:
     tool_modes = {m: {t.name for t in listings[m][0]} for m in MODES}
     prompt_modes = {m: {p.name for p in listings[m][1]} for m in MODES}
     tools, prompts = listings[Mode.FULL]
+    toolsets = await _toolset_of()
 
     lines = [
-        "| Tool | Lowest mode | Kind | What it does |",
-        "|---|---|---|---|",
+        "| Tool | Toolset | Lowest mode | Kind | What it does |",
+        "|---|---|---|---|---|",
     ]
     for tool in tools:
         hints = tool.annotations
@@ -70,7 +83,10 @@ async def render() -> str:
             else "write"
         )
         mode = _first_mode(tool_modes, tool.name)
-        lines.append(f"| `{tool.name}` | `{mode}` | {kind} | {_cell(tool.description)} |")
+        toolset = toolsets[tool.name].value
+        lines.append(
+            f"| `{tool.name}` | `{toolset}` | `{mode}` | {kind} | {_cell(tool.description)} |"
+        )
     lines += ["", "| Prompt | Lowest mode | What it does |", "|---|---|---|"]
     for prompt in prompts:
         args = ", ".join(a.name for a in prompt.arguments or [])

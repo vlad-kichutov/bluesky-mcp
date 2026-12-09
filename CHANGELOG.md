@@ -14,6 +14,11 @@ All notable changes to this project are documented here. The format follows
 - `prepare_post` sets who can reply, turns off quoting, and adds content
   warnings. Gates are written in the same commit as the post.
 - `BLUESKY_MEDIA_DIR` and `BLUESKY_REQUIRE_ALT` settings.
+- Toolsets (`BLUESKY_TOOLSETS`): `core` is always on, other groups are opt-in.
+- `social` toolset: `get_followers`, `get_post_engagement`, `search_users`,
+  `get_suggested_users`, `repost_post`, `mute_user`, `unmute_user`,
+  `mark_notifications_read`, and in `full` mode `unrepost_post`, `block_user`,
+  `unblock_user` (both ask the user first).
 
 ### Changed
 

@@ -9,6 +9,8 @@ from typing import Any, TypeVar
 
 from bluesky_mcp.bluesky import NotFoundError, UpstreamError
 from bluesky_mcp.models import (
+    Account,
+    AccountsResult,
     ActorInfo,
     Author,
     ContentLabel,
@@ -141,6 +143,13 @@ class FakeBluesky:
     calls: list[tuple[str, dict[str, Any]]] = field(
         default_factory=list[tuple[str, dict[str, Any]]]
     )
+    follow_lists: dict[str, list[Account]] = field(default_factory=dict[str, list[Account]])
+    """Keyed by "which:actor", e.g. "followers:did:plc:bob"."""
+    likes: dict[str, list[Account]] = field(default_factory=dict[str, list[Account]])
+    reposts: dict[str, list[Account]] = field(default_factory=dict[str, list[Account]])
+    quotes: dict[str, list[Post]] = field(default_factory=dict[str, list[Post]])
+    users: list[Account] = field(default_factory=list[Account])
+    """Search results and suggestions."""
 
     def _record(self, name: str, **kwargs: Any) -> None:
         self.calls.append((name, kwargs))
@@ -291,6 +300,62 @@ class FakeBluesky:
     async def delete_post(self, uri: str) -> None:
         self._write("delete_post", uri=uri)
 
+    # -- social --
+
+    async def get_follow_list(
+        self, actor: str, *, which: str, limit: int, cursor: str | None
+    ) -> AccountsResult:
+        self._record("get_follow_list", actor=actor, which=which, limit=limit, cursor=cursor)
+        page, next_cursor = _paginate(self.follow_lists.get(f"{which}:{actor}", []), limit, cursor)
+        return AccountsResult(items=page, next_cursor=next_cursor)
+
+    async def get_likes(self, uri: str, *, limit: int, cursor: str | None) -> AccountsResult:
+        self._record("get_likes", uri=uri, limit=limit, cursor=cursor)
+        page, next_cursor = _paginate(self.likes.get(uri, []), limit, cursor)
+        return AccountsResult(items=page, next_cursor=next_cursor)
+
+    async def get_reposted_by(self, uri: str, *, limit: int, cursor: str | None) -> AccountsResult:
+        self._record("get_reposted_by", uri=uri, limit=limit, cursor=cursor)
+        page, next_cursor = _paginate(self.reposts.get(uri, []), limit, cursor)
+        return AccountsResult(items=page, next_cursor=next_cursor)
+
+    async def get_quotes(self, uri: str, *, limit: int, cursor: str | None) -> PostsResult:
+        self._record("get_quotes", uri=uri, limit=limit, cursor=cursor)
+        page, next_cursor = _paginate(self.quotes.get(uri, []), limit, cursor)
+        return PostsResult(items=page, next_cursor=next_cursor)
+
+    async def search_users(self, query: str, *, limit: int, cursor: str | None) -> AccountsResult:
+        self._record("search_users", query=query, limit=limit, cursor=cursor)
+        page, next_cursor = _paginate(self.users, limit, cursor)
+        return AccountsResult(items=page, next_cursor=next_cursor)
+
+    async def get_suggested_users(self, actor: str | None, *, limit: int) -> AccountsResult:
+        self._record("get_suggested_users", actor=actor, limit=limit)
+        return AccountsResult(items=self.users[:limit])
+
+    async def repost(self, post: StrongRef) -> str:
+        self._write("repost", uri=post.uri, cid=post.cid)
+        return f"at://{ME.did}/app.bsky.feed.repost/r1"
+
+    async def unrepost(self, repost_uri: str) -> None:
+        self._write("unrepost", repost_uri=repost_uri)
+
+    async def mute(self, did: str) -> None:
+        self._write("mute", did=did)
+
+    async def unmute(self, did: str) -> None:
+        self._write("unmute", did=did)
+
+    async def block(self, did: str) -> str:
+        self._write("block", did=did)
+        return f"at://{ME.did}/app.bsky.graph.block/b1"
+
+    async def unblock(self, block_uri: str) -> None:
+        self._write("unblock", block_uri=block_uri)
+
+    async def mark_notifications_read(self) -> None:
+        self._write("mark_notifications_read")
+
 
 def thread_with_replies(
     root: Post, replies: list[Post], parents: list[Post] | None = None
@@ -307,6 +372,7 @@ def post_info(
     text: str = "a post",
     *,
     liked: bool = False,
+    reposted: bool = False,
     root: StrongRef | None = None,
 ) -> PostInfo:
     uri = f"at://did:plc:{by}/app.bsky.feed.post/{rkey}"
@@ -319,14 +385,30 @@ def post_info(
         text=untrusted(text),
         root=root,
         my_like_uri=f"at://{ME.did}/app.bsky.feed.like/old" if liked else None,
+        my_repost_uri=f"at://{ME.did}/app.bsky.feed.repost/old" if reposted else None,
     )
 
 
-def actor_info(name: str, *, following: bool = False) -> ActorInfo:
+def actor_info(
+    name: str, *, following: bool = False, muted: bool = False, blocked: bool = False
+) -> ActorInfo:
     return ActorInfo(
         did=f"did:plc:{name}",
         handle=f"{name}.bsky.social",
         my_follow_uri=f"at://{ME.did}/app.bsky.graph.follow/old" if following else None,
+        muted=muted,
+        my_block_uri=f"at://{ME.did}/app.bsky.graph.block/old" if blocked else None,
+    )
+
+
+def account(name: str, bio: str | None = "I post about MCP", **flags: bool) -> Account:
+    return Account(
+        did=f"did:plc:{name}",
+        handle=f"{name}.bsky.social",
+        url=f"https://bsky.app/profile/{name}.bsky.social",
+        display_name=untrusted(name.title()),
+        bio=untrusted(bio),
+        **flags,
     )
 
 

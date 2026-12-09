@@ -24,7 +24,7 @@ from mcp import Client
 from mcp.types import CallToolResult, TextContent
 
 from bluesky_mcp.bluesky import AtprotoBlueskyClient
-from bluesky_mcp.config import ConfigError, Mode, Settings, load_settings
+from bluesky_mcp.config import ConfigError, Mode, Settings, Toolset, load_settings
 from bluesky_mcp.safety import AuditLog, PreviewStore, WriteBudget, WriteSafety
 from bluesky_mcp.server import build_server
 
@@ -206,3 +206,49 @@ async def test_image_post_with_gates(
         finally:
             deleted = await mcp.call_tool("delete_post", {"post": url})
             assert not deleted.is_error, deleted.content
+
+
+async def test_social_round_trip(
+    live_settings: Settings, live_client: AtprotoBlueskyClient, tmp_path: Path
+) -> None:
+    """Reads, then repost and mute on the TEST account, undone at the end."""
+    settings = live_settings.model_copy(
+        update={
+            "mode": Mode.FULL,
+            "require_confirmation": False,
+            "toolsets": frozenset({Toolset.CORE, Toolset.SOCIAL}),
+        }
+    )
+    safety = WriteSafety(
+        previews=PreviewStore(), budget=WriteBudget(10), audit=AuditLog(tmp_path / "a.jsonl")
+    )
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    server = build_server(settings, client=live_client, safety=safety)
+    async with Client(server) as mcp:
+
+        async def ok(tool: str, args: dict[str, Any]) -> dict[str, Any]:
+            result = await mcp.call_tool(tool, args)
+            assert not result.is_error, result.content
+            assert result.structured_content is not None
+            return result.structured_content
+
+        followers = await ok("get_followers", {"actor": "bsky.app", "limit": 3})
+        assert len(followers["items"]) == 3
+        assert (await ok("search_users", {"query": "bluesky", "limit": 3}))["items"]
+        await ok("get_suggested_users", {"similar_to": "bsky.app", "limit": 3})
+
+        preview = await ok(
+            "prepare_post", {"text": f"bluesky-mcp social test {stamp} (will be deleted)"}
+        )
+        url = (await ok("publish_post", {"preview_id": preview["preview_id"]}))["posts"][0]["url"]
+        try:
+            reposted = await eventually(mcp, "repost_post", {"post": url})
+            assert reposted["changed"] is True
+            await asyncio.sleep(3)  # let the AppView index the repost
+            engagement = await ok("get_post_engagement", {"post": url, "kind": "reposts"})
+            assert engagement["accounts"][0]["handle"] == live_settings.handle
+            assert (await eventually(mcp, "unrepost_post", {"post": url}))["changed"] is True
+            assert (await ok("mute_user", {"actor": "atproto.com"}))["changed"] is True
+            assert (await ok("unmute_user", {"actor": "atproto.com"}))["changed"] is True
+        finally:
+            await ok("delete_post", {"post": url})

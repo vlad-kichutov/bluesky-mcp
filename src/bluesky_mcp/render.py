@@ -12,12 +12,16 @@ from datetime import datetime
 
 from bluesky_mcp.media import human_size
 from bluesky_mcp.models import (
+    Account,
+    AccountsResult,
     Author,
     Embed,
+    EngagementResult,
     Facet,
     Notification,
     NotificationsResult,
     Post,
+    PostInfo,
     PostPreview,
     PostsResult,
     PreviewPart,
@@ -336,7 +340,65 @@ _DONE = {
     "followed": ("Followed", "Already following; nothing changed."),
     "unfollowed": ("Unfollowed", "Not following; nothing changed."),
     "deleted": ("Deleted", "Already deleted; nothing changed."),
+    "reposted": ("Reposted", "Already reposted; nothing changed."),
+    "unreposted": ("Repost removed", "Not reposted; nothing changed."),
+    "muted": ("Muted", "Already muted; nothing changed."),
+    "unmuted": ("Unmuted", "Not muted; nothing changed."),
+    "blocked": ("Blocked", "Already blocked; nothing changed."),
+    "unblocked": ("Unblocked", "Not blocked; nothing changed."),
+    "marked_read": ("Notifications marked as read", "Nothing to mark."),
 }
+
+
+def account(a: Account) -> str:
+    name = f" {_u(a.display_name)}" if a.display_name else ""
+    flags = [
+        label
+        for label, on in (
+            ("you follow", a.you_follow),
+            ("follows you", a.follows_you),
+            ("muted", a.muted),
+            ("blocked", a.you_block),
+        )
+        if on
+    ]
+    lines = [f"@{a.handle}{name}" + (f" ({', '.join(flags)})" if flags else "")]
+    if a.bio:
+        lines.append(_u(a.bio))
+    lines.append(a.url)
+    return "\n".join(lines)
+
+
+def accounts(result: AccountsResult, *, empty: str = "No accounts.") -> str:
+    if not result.items:
+        return empty + _footer(result.next_cursor)
+    body = "\n\n".join(f"[{i}] {account(a)}" for i, a in enumerate(result.items, 1))
+    return f"{len(result.items)} accounts:\n\n{body}{_footer(result.next_cursor)}"
+
+
+def engagement(result: EngagementResult) -> str:
+    what = {"likes": "liked", "reposts": "reposted", "quotes": "quoted"}[result.kind]
+    if result.kind == "quotes":
+        if not result.posts:
+            return f"Nobody has {what} {result.post_url} yet." + _footer(result.next_cursor)
+        head = f"{len(result.posts)} posts {what} {result.post_url}:"
+        return f"{head}\n\n{_posts(result.posts)}{_footer(result.next_cursor)}"
+    if not result.accounts:
+        return f"Nobody has {what} {result.post_url} yet." + _footer(result.next_cursor)
+    body = "\n\n".join(f"[{i}] {account(a)}" for i, a in enumerate(result.accounts, 1))
+    head = f"{len(result.accounts)} accounts {what} {result.post_url}:"
+    return f"{head}\n\n{body}{_footer(result.next_cursor)}"
+
+
+CONFIRM_TEXT_LIMIT = 500
+"""Characters of an existing post shown in a confirmation message."""
+
+
+def excerpt(info: PostInfo) -> str:
+    """An existing post's text, quoted for a confirmation question."""
+    text = info.text.untrusted if info.text else "(no text)"
+    text = text if len(text) <= CONFIRM_TEXT_LIMIT else text[:CONFIRM_TEXT_LIMIT] + "…"
+    return quoted(text)
 
 
 def write_result(r: WriteResult) -> str:

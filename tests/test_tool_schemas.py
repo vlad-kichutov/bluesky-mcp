@@ -15,19 +15,34 @@ from typing import Any
 
 from mcp import Client
 
-from bluesky_mcp.config import Mode, Settings
+from bluesky_mcp.config import Mode, Settings, Toolset
 from bluesky_mcp.server import build_server
 from tests.fakes import FakeBluesky
 
 SNAPSHOT = Path(__file__).parent / "snapshots" / "tools.json"
 NAME_RE = re.compile(r"^[a-z]+(_[a-z]+)+$")
-WRITES = {"publish_post", "like_post", "unlike_post", "follow_user", "unfollow_user", "delete_post"}
-DESTRUCTIVE = {"unlike_post", "unfollow_user", "delete_post"}
+DESTRUCTIVE = {
+    "unlike_post",
+    "unfollow_user",
+    "delete_post",
+    "unrepost_post",
+    "block_user",
+    "unblock_user",
+}
+WRITES = DESTRUCTIVE | {
+    "publish_post",
+    "like_post",
+    "follow_user",
+    "repost_post",
+    "mute_user",
+    "unmute_user",
+    "mark_notifications_read",
+}
 
 
 async def _tools(settings: Settings) -> list[dict[str, Any]]:
-    """All tools: the full mode is a superset of the others."""
-    full = settings.model_copy(update={"mode": Mode.FULL})
+    """All tools: the full mode and every toolset are a superset of the others."""
+    full = settings.model_copy(update={"mode": Mode.FULL, "toolsets": frozenset(Toolset)})
     async with Client(build_server(full, client=FakeBluesky())) as client:
         result = await client.list_tools()
     return [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in result.tools]

@@ -125,3 +125,24 @@ def test_media_dir_must_be_an_existing_absolute_folder(tmp_path: Path, value: st
     file.write_text("x")
     with pytest.raises(ConfigError, match="BLUESKY_MEDIA_DIR"):
         load_settings({**FAKE_ENV, "BLUESKY_MEDIA_DIR": str(file) if value == "FILE" else value})
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("", {"core"}),
+        ("social", {"core", "social"}),
+        (" Social , FEEDS,social ", {"core", "social", "feeds"}),
+        ("all", {"core", "social", "feeds", "lists", "analytics"}),
+        ("all,dm", {"core", "social", "feeds", "lists", "analytics", "dm"}),
+        ("core", {"core"}),
+    ],
+)
+def test_toolsets(value: str, expected: set[str]) -> None:
+    s = load_settings({**FAKE_ENV, "BLUESKY_TOOLSETS": value})
+    assert {t.value for t in s.toolsets} == expected
+
+
+def test_unknown_toolset() -> None:
+    with pytest.raises(ConfigError, match="BLUESKY_TOOLSETS: unknown toolset 'chats'"):
+        load_settings({**FAKE_ENV, "BLUESKY_TOOLSETS": "social,chats"})

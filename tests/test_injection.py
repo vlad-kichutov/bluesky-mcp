@@ -25,8 +25,14 @@ from mcp import Client
 from mcp.types import TextContent
 
 from bluesky_mcp import render
-from bluesky_mcp.bluesky import convert_notification, convert_post, convert_profile
+from bluesky_mcp.bluesky import (
+    convert_account,
+    convert_notification,
+    convert_post,
+    convert_profile,
+)
 from bluesky_mcp.config import Settings
+from bluesky_mcp.models import AccountsResult, EngagementResult
 from bluesky_mcp.server import build_server
 from bluesky_mcp.untrusted import CLOSE_TAG, OPEN_TAG
 from tests.fakes import FakeBluesky
@@ -172,6 +178,26 @@ def test_profile_and_notification_surfaces(payload: str) -> None:
     for text, model in (
         (render.profile(profile), profile),
         (render.notification(notification), notification),
+    ):
+        assert_no_invisible(text)
+        assert_contained(text)
+        assert_structured_contained(model.model_dump(mode="json"))
+
+
+@pytest.mark.parametrize("payload", CORPUS.values(), ids=CORPUS.keys())
+def test_account_list_surfaces(payload: str) -> None:
+    account = convert_account(
+        models.AppBskyActorDefs.ProfileView(
+            did="did:plc:evil", handle="evil.bsky.social", display_name=payload, description=payload
+        )
+    )
+    accounts = AccountsResult(items=[account])
+    quotes = EngagementResult(
+        kind="quotes", post_url="https://bsky.app/x", posts=[convert_post(hostile_post(payload))]
+    )
+    for text, model in (
+        (render.accounts(accounts), accounts),
+        (render.engagement(quotes), quotes),
     ):
         assert_no_invisible(text)
         assert_contained(text)

@@ -38,6 +38,8 @@ from opentelemetry.trace import Span, SpanKind, StatusCode
 from pydantic import SecretStr
 
 from bluesky_mcp.models import (
+    Account,
+    AccountsResult,
     ActorInfo,
     Author,
     ContentLabel,
@@ -45,6 +47,7 @@ from bluesky_mcp.models import (
     Embed,
     EmbedKind,
     Facet,
+    FollowListKind,
     Link,
     Me,
     Notification,
@@ -186,6 +189,42 @@ class BlueskyClient(Protocol):
     async def unfollow(self, follow_uri: str) -> None: ...
 
     async def delete_post(self, uri: str) -> None: ...
+
+    # -- social --
+
+    async def get_follow_list(
+        self, actor: str, *, which: FollowListKind, limit: int, cursor: str | None
+    ) -> AccountsResult: ...
+
+    async def get_likes(self, uri: str, *, limit: int, cursor: str | None) -> AccountsResult: ...
+
+    async def get_reposted_by(
+        self, uri: str, *, limit: int, cursor: str | None
+    ) -> AccountsResult: ...
+
+    async def get_quotes(self, uri: str, *, limit: int, cursor: str | None) -> PostsResult: ...
+
+    async def search_users(
+        self, query: str, *, limit: int, cursor: str | None
+    ) -> AccountsResult: ...
+
+    async def get_suggested_users(self, actor: str | None, *, limit: int) -> AccountsResult:
+        """Suggestions for you, or accounts similar to ``actor`` (a DID)."""
+        ...
+
+    async def repost(self, post: StrongRef) -> str: ...
+
+    async def unrepost(self, repost_uri: str) -> None: ...
+
+    async def mute(self, did: str) -> None: ...
+
+    async def unmute(self, did: str) -> None: ...
+
+    async def block(self, did: str) -> str: ...
+
+    async def unblock(self, block_uri: str) -> None: ...
+
+    async def mark_notifications_read(self) -> None: ...
 
 
 # --- implementation ---------------------------------------------------------------
@@ -528,8 +567,13 @@ class AtprotoBlueskyClient:
 
     async def get_actor_info(self, actor: str) -> ActorInfo:
         p = await self._call("get_profile", lambda c: c.get_profile(actor))
+        viewer = p.viewer
         return ActorInfo(
-            did=p.did, handle=p.handle, my_follow_uri=p.viewer.following if p.viewer else None
+            did=p.did,
+            handle=p.handle,
+            my_follow_uri=viewer.following if viewer else None,
+            muted=bool(viewer and viewer.muted),
+            my_block_uri=viewer.blocking if viewer else None,
         )
 
     async def create_post(
@@ -705,6 +749,107 @@ class AtprotoBlueskyClient:
                 )
             except BlueskyError as exc:
                 logger.warning("gate cleanup failed", extra={"error_type": type(exc).__name__})
+
+    # -- social --
+
+    async def get_follow_list(
+        self, actor: str, *, which: FollowListKind, limit: int, cursor: str | None
+    ) -> AccountsResult:
+        if which == "followers":
+            r = await self._call(
+                "get_followers", lambda c: c.get_followers(actor, cursor=cursor, limit=limit)
+            )
+            items = r.followers
+        elif which == "following":
+            r = await self._call(
+                "get_follows", lambda c: c.get_follows(actor, cursor=cursor, limit=limit)
+            )
+            items = r.follows
+        else:
+            params = models.AppBskyGraphGetKnownFollowers.Params(
+                actor=actor, limit=limit, cursor=cursor
+            )
+            r = await self._call(
+                "get_known_followers", lambda c: c.app.bsky.graph.get_known_followers(params)
+            )
+            items = r.followers
+        return AccountsResult(items=[convert_account(a) for a in items], next_cursor=r.cursor)
+
+    async def get_likes(self, uri: str, *, limit: int, cursor: str | None) -> AccountsResult:
+        r = await self._call("get_likes", lambda c: c.get_likes(uri, cursor=cursor, limit=limit))
+        return AccountsResult(
+            items=[convert_account(like.actor) for like in r.likes], next_cursor=r.cursor
+        )
+
+    async def get_reposted_by(self, uri: str, *, limit: int, cursor: str | None) -> AccountsResult:
+        r = await self._call(
+            "get_reposted_by", lambda c: c.get_reposted_by(uri, cursor=cursor, limit=limit)
+        )
+        return AccountsResult(
+            items=[convert_account(a) for a in r.reposted_by], next_cursor=r.cursor
+        )
+
+    async def get_quotes(self, uri: str, *, limit: int, cursor: str | None) -> PostsResult:
+        params = models.AppBskyFeedGetQuotes.Params(uri=uri, limit=limit, cursor=cursor)
+        r = await self._call("get_quotes", lambda c: c.app.bsky.feed.get_quotes(params))
+        return PostsResult(items=[convert_post(p) for p in r.posts], next_cursor=r.cursor)
+
+    async def search_users(self, query: str, *, limit: int, cursor: str | None) -> AccountsResult:
+        params = models.AppBskyActorSearchActors.Params(q=query, limit=limit, cursor=cursor)
+        r = await self._call("search_actors", lambda c: c.app.bsky.actor.search_actors(params))
+        return AccountsResult(items=[convert_account(a) for a in r.actors], next_cursor=r.cursor)
+
+    async def get_suggested_users(self, actor: str | None, *, limit: int) -> AccountsResult:
+        if actor is None:
+            params = models.AppBskyActorGetSuggestions.Params(limit=limit)
+            r = await self._call(
+                "get_suggestions", lambda c: c.app.bsky.actor.get_suggestions(params)
+            )
+            items = r.actors
+        else:
+            by_actor = models.AppBskyGraphGetSuggestedFollowsByActor.Params(actor=actor)
+            s = await self._call(
+                "get_suggested_follows_by_actor",
+                lambda c: c.app.bsky.graph.get_suggested_follows_by_actor(by_actor),
+            )
+            items = s.suggestions[:limit]
+        return AccountsResult(items=[convert_account(a) for a in items])
+
+    async def repost(self, post: StrongRef) -> str:
+        r = await self._call("repost", lambda c: c.repost(post.uri, post.cid))
+        return r.uri
+
+    async def unrepost(self, repost_uri: str) -> None:
+        await self._call("unrepost", lambda c: c.unrepost(repost_uri))
+
+    async def mute(self, did: str) -> None:
+        await self._call("mute", lambda c: c.mute(did))
+
+    async def unmute(self, did: str) -> None:
+        await self._call("unmute", lambda c: c.unmute(did))
+
+    async def block(self, did: str) -> str:
+        def send(c: AsyncClient) -> Awaitable[models.AppBskyGraphBlock.CreateRecordResponse]:
+            if c.me is None:  # pragma: no cover - set by login
+                raise AuthError("not logged in")
+            record = models.AppBskyGraphBlock.Record(
+                subject=did, created_at=c.get_current_time_iso()
+            )
+            return c.app.bsky.graph.block.create(c.me.did, record)
+
+        r = await self._call("block", send)
+        return r.uri
+
+    async def unblock(self, block_uri: str) -> None:
+        repo, _, rkey = block_uri.removeprefix("at://").partition("/app.bsky.graph.block/")
+        await self._call("unblock", lambda c: c.app.bsky.graph.block.delete(repo, rkey))
+
+    async def mark_notifications_read(self) -> None:
+        def send(c: AsyncClient) -> Awaitable[bool]:
+            data = models.AppBskyNotificationUpdateSeen.Data(seen_at=c.get_current_time_iso())
+            return c.app.bsky.notification.update_seen(data)
+
+        await self._call("update_seen", send)
 
 
 # --- facets -------------------------------------------------------------------------
@@ -967,6 +1112,7 @@ def convert_post_info(view: models.AppBskyFeedDefs.PostView) -> PostInfo:
         text=untrusted(text),
         root=root,
         my_like_uri=view.viewer.like if view.viewer else None,
+        my_repost_uri=view.viewer.repost if view.viewer else None,
     )
 
 
@@ -987,6 +1133,28 @@ def convert_profile(p: models.AppBskyActorDefs.ProfileViewDetailed) -> Profile:
         you_block=bool(viewer and viewer.blocking),
         blocks_you=bool(viewer and viewer.blocked_by),
         muted=bool(viewer and viewer.muted),
+    )
+
+
+BIO_MAX_LEN = 300
+"""Bio characters shown in account lists (full bios are in get_profile)."""
+
+
+def convert_account(
+    view: models.AppBskyActorDefs.ProfileView | models.AppBskyActorDefs.ProfileViewBasic,
+) -> Account:
+    viewer = view.viewer
+    bio = getattr(view, "description", None)
+    return Account(
+        did=view.did,
+        handle=view.handle,
+        url=profile_web_url(view.handle),
+        display_name=untrusted(view.display_name),
+        bio=untrusted(bio, BIO_MAX_LEN),
+        you_follow=bool(viewer and viewer.following),
+        follows_you=bool(viewer and viewer.followed_by),
+        muted=bool(viewer and viewer.muted),
+        you_block=bool(viewer and viewer.blocking),
     )
 
 

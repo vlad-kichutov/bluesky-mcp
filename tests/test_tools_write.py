@@ -98,6 +98,9 @@ class Env:
         lines = self.audit_path.read_text().splitlines()
         return [json.loads(line) for line in lines]
 
+    def writes_named(self, name: str) -> int:
+        return len(self.fake.called(name))
+
     @property
     def writes(self) -> list[str]:
         names = {"create_post", "like", "unlike", "follow", "unfollow", "delete_post"}

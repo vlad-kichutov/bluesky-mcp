@@ -11,7 +11,7 @@ from evals.report import END, START, load_results, table, write_readme
 from evals.run import build_messages
 from evals.tasks import Call, Task, check_arg, load_tasks, score
 
-from bluesky_mcp.config import Settings
+from bluesky_mcp.config import Settings, Toolset
 from tests.test_token_budget import model_visible_tools
 
 
@@ -23,7 +23,7 @@ async def test_task_file_is_consistent(settings: Settings) -> None:
     assert {t.scenario for t in tasks} == {"S1", "S2", "S3", "S4", "S5", "S6", "S7"}
     schemas = {
         name: json.loads(tool)["input_schema"]["properties"]
-        for name, tool in (await model_visible_tools(settings)).items()
+        for name, tool in (await model_visible_tools(settings, frozenset(Toolset)))[0].items()
     }
     for task in tasks:
         assert task.prompt or (task.history and task.history[-1].role == "tool"), task.id

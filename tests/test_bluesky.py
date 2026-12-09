@@ -344,6 +344,20 @@ class FakeRequest:
         self.closed += 1
 
 
+class _Namespace:
+    """``client.app.bsky.graph.block.create(...)`` and the like, recorded by path."""
+
+    def __init__(self, owner: ScriptedAsyncClient, path: str) -> None:
+        self._owner = owner
+        self._path = path
+
+    def __getattr__(self, name: str) -> _Namespace:
+        return _Namespace(self._owner, f"{self._path}.{name}")
+
+    async def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return await self._owner.named(self._path, *args, **kwargs)
+
+
 class ScriptedAsyncClient:
     """Stands in for ``atproto.AsyncClient``: each call pops the next scripted outcome."""
 
@@ -401,6 +415,39 @@ class ScriptedAsyncClient:
         return self._next("delete_record")
 
     me = SimpleNamespace(did="did:plc:me")
+
+    # ``c.app.bsky.<group>.<method>(params)``: recorded as "app.bsky.<group>.<method>"
+    @property
+    def app(self) -> Any:
+        return _Namespace(self, "app")
+
+    async def named(self, name: str, *args: Any, **kwargs: Any) -> Any:
+        self.args = [*getattr(self, "args", []), (name, args, kwargs)]
+        return self._next(name)
+
+    async def get_followers(self, actor: str, **kwargs: Any) -> Any:
+        return await self.named("get_followers", actor, **kwargs)
+
+    async def get_follows(self, actor: str, **kwargs: Any) -> Any:
+        return await self.named("get_follows", actor, **kwargs)
+
+    async def get_likes(self, uri: str, **kwargs: Any) -> Any:
+        return await self.named("get_likes", uri, **kwargs)
+
+    async def get_reposted_by(self, uri: str, **kwargs: Any) -> Any:
+        return await self.named("get_reposted_by", uri, **kwargs)
+
+    async def repost(self, uri: str, cid: str) -> Any:
+        return await self.named("repost", uri, cid)
+
+    async def unrepost(self, uri: str) -> Any:
+        return await self.named("unrepost", uri)
+
+    async def mute(self, actor: str) -> Any:
+        return await self.named("mute", actor)
+
+    async def unmute(self, actor: str) -> Any:
+        return await self.named("unmute", actor)
 
     def get_current_time_iso(self) -> str:
         return "2026-12-09T12:00:00.000Z"
@@ -937,3 +984,128 @@ def test_alt_text_is_capped() -> None:
     (alt,) = embed.image_alts
     assert alt is not None
     assert len(alt.untrusted) == 1001  # 1000 and an ellipsis
+
+
+# --- social -------------------------------------------------------------------------
+
+
+def profile_views(*names: str, **viewer: Any) -> list[models.AppBskyActorDefs.ProfileView]:
+    return [
+        models.AppBskyActorDefs.ProfileView(
+            did=f"did:plc:{n}",
+            handle=f"{n}.bsky.social",
+            display_name=n.title(),
+            description="bio " + "x" * 400,
+            viewer=models.AppBskyActorDefs.ViewerState(**viewer),
+        )
+        for n in names
+    ]
+
+
+async def test_follow_lists_map_to_accounts() -> None:
+    h = Harness(
+        [
+            models.AppBskyGraphGetFollowers.Response(
+                followers=profile_views("ann", followed_by="at://x", muted=True),
+                subject=profile_views("bob")[0],
+                cursor="c2",
+            ),
+            models.AppBskyGraphGetFollows.Response(
+                follows=profile_views("cid", following="at://f"), subject=profile_views("bob")[0]
+            ),
+            models.AppBskyGraphGetKnownFollowers.Response(
+                followers=profile_views("dan", blocking="at://b"), subject=profile_views("bob")[0]
+            ),
+        ]
+    )
+    followers = await h.client.get_follow_list(
+        "did:plc:bob", which="followers", limit=5, cursor=None
+    )
+    (ann,) = followers.items
+    assert (ann.handle, ann.follows_you, ann.muted, followers.next_cursor) == (
+        "ann.bsky.social",
+        True,
+        True,
+        "c2",
+    )
+    assert ann.bio is not None
+    assert len(ann.bio.untrusted) <= 301  # bios are capped in lists
+    following = await h.client.get_follow_list("bob", which="following", limit=5, cursor="c")
+    assert following.items[0].you_follow is True
+    known = await h.client.get_follow_list("bob", which="known_followers", limit=5, cursor=None)
+    assert known.items[0].you_block is True
+    assert h.fake.calls == ["get_followers", "get_follows", "app.bsky.graph.get_known_followers"]
+
+
+async def test_engagement_and_search() -> None:
+    like = models.AppBskyFeedGetLikes.Like(
+        actor=profile_views("ann")[0], created_at=TS, indexed_at=TS
+    )
+    h = Harness(
+        [
+            models.AppBskyFeedGetLikes.Response(likes=[like], uri="at://p"),
+            models.AppBskyFeedGetRepostedBy.Response(
+                reposted_by=profile_views("cid"), uri="at://p"
+            ),
+            models.AppBskyFeedGetQuotes.Response(posts=[post_view()], uri="at://p"),
+            models.AppBskyActorSearchActors.Response(actors=profile_views("dan")),
+            models.AppBskyActorGetSuggestions.Response(actors=profile_views("eve")),
+            models.AppBskyGraphGetSuggestedFollowsByActor.Response(
+                suggestions=profile_views("f1", "f2", "f3")
+            ),
+        ]
+    )
+    assert (await h.client.get_likes("at://p", limit=5, cursor=None)).items[0].handle == (
+        "ann.bsky.social"
+    )
+    assert (await h.client.get_reposted_by("at://p", limit=5, cursor=None)).items[0].did == (
+        "did:plc:cid"
+    )
+    assert len((await h.client.get_quotes("at://p", limit=5, cursor=None)).items) == 1
+    assert (await h.client.search_users("mcp", limit=5, cursor=None)).items[0].did == "did:plc:dan"
+    assert (await h.client.get_suggested_users(None, limit=5)).items[0].did == "did:plc:eve"
+    similar = await h.client.get_suggested_users("did:plc:bob", limit=2)
+    assert [a.did for a in similar.items] == ["did:plc:f1", "did:plc:f2"]
+
+
+async def test_social_writes() -> None:
+    repost_ref = models.AppBskyFeedRepost.CreateRecordResponse(uri="at://me/repost/1", cid="c")
+    block_ref = models.AppBskyGraphBlock.CreateRecordResponse(uri="at://me/block/1", cid="c")
+    h = Harness([repost_ref, True, True, True, block_ref, True, True])
+    ref = StrongRef(uri="at://did:plc:bob/app.bsky.feed.post/p", cid="cp")
+    assert await h.client.repost(ref) == "at://me/repost/1"
+    await h.client.unrepost("at://me/repost/1")
+    await h.client.mute("did:plc:bob")
+    await h.client.unmute("did:plc:bob")
+    assert await h.client.block("did:plc:bob") == "at://me/block/1"
+    await h.client.unblock("at://did:plc:me/app.bsky.graph.block/3k")
+    await h.client.mark_notifications_read()
+    assert h.fake.calls == [
+        "repost",
+        "unrepost",
+        "mute",
+        "unmute",
+        "app.bsky.graph.block.create",
+        "app.bsky.graph.block.delete",
+        "app.bsky.notification.update_seen",
+    ]
+    block_args = {name: args for name, args, _ in h.fake.args}
+    repo, record = block_args["app.bsky.graph.block.create"]
+    assert (repo, record.subject) == ("did:plc:me", "did:plc:bob")
+    assert block_args["app.bsky.graph.block.delete"] == ("did:plc:me", "3k")
+
+
+async def test_post_and_actor_info_carry_repost_mute_and_block() -> None:
+    view = post_view()
+    view = view.model_copy(
+        update={"viewer": models.AppBskyFeedDefs.ViewerState(repost="at://me/repost/1")}
+    )
+    detailed = models.AppBskyActorDefs.ProfileViewDetailed(
+        did="did:plc:bob",
+        handle="bob.bsky.social",
+        viewer=models.AppBskyActorDefs.ViewerState(muted=True, blocking="at://me/block/1"),
+    )
+    h = Harness([models.AppBskyFeedGetPosts.Response(posts=[view]), detailed])
+    assert (await h.client.get_post_info(view.uri)).my_repost_uri == "at://me/repost/1"
+    info = await h.client.get_actor_info("did:plc:bob")
+    assert (info.muted, info.my_block_uri) == (True, "at://me/block/1")

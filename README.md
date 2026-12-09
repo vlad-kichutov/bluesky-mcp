@@ -62,26 +62,42 @@ not answered this week?"*, *"Draft a thread about our release and show it to me.
 
 ## Tools
 
-Modes nest: `read_only` (default) < `write` < `full`. A tool outside the mode is not
-registered at all, so the model never sees it. The tables are generated from the server
-(`uv run python -m scripts.tool_docs`).
+Two settings decide which tools exist; a tool outside them is not registered at all,
+so the model never sees it:
+
+- **Mode** (`BLUESKY_MODE`): `read_only` (default) < `write` < `full`.
+- **Toolsets** (`BLUESKY_TOOLSETS`): `core` is always on. Turn on more groups only when
+  you need them, because every tool definition costs tokens on every request.
+
+The tables are generated from the server (`uv run python -m scripts.tool_docs`).
 
 <!-- tools:start -->
-| Tool | Lowest mode | Kind | What it does |
-|---|---|---|---|
-| `get_notifications` | `read_only` | read | List your notifications (mentions, replies, quotes, follows, likes, reposts), newest first. Does not mark them read. |
-| `find_unanswered_mentions` | `read_only` | read | Find mentions, replies and quotes of you that you have not replied to yet. |
-| `get_timeline` | `read_only` | read | Read your home timeline (posts and reposts from accounts you follow), newest first. |
-| `search_posts` | `read_only` | read | Search public posts by text, with optional author, language, date and link-domain filters. |
-| `get_thread` | `read_only` | read | Read a whole thread: the post, its parent chain and replies, as a compact tree. |
-| `get_profile` | `read_only` | read | Get an account's profile, follow status in both directions and recent posts. |
-| `prepare_post` | `write` | read | Prepare a post, thread, reply or quote and return a preview to show the user; publishes nothing. |
-| `publish_post` | `write` | write | Publish exactly what prepare_post previewed, by its preview_id; asks the user to confirm where supported. |
-| `like_post` | `write` | write | Like a post; does nothing if you already liked it. |
-| `follow_user` | `write` | write | Follow an account; does nothing if you already follow it. |
-| `unlike_post` | `full` | destructive | Remove your like from a post; does nothing if you have not liked it. |
-| `unfollow_user` | `full` | destructive | Unfollow an account; does nothing if you do not follow it. |
-| `delete_post` | `full` | destructive | Delete one of your own posts permanently; does nothing if it is already gone. |
+| Tool | Toolset | Lowest mode | Kind | What it does |
+|---|---|---|---|---|
+| `get_notifications` | `core` | `read_only` | read | List your notifications (mentions, replies, quotes, follows, likes, reposts), newest first. Does not mark them read. |
+| `find_unanswered_mentions` | `core` | `read_only` | read | Find mentions, replies and quotes of you that you have not replied to yet. |
+| `get_timeline` | `core` | `read_only` | read | Read your home timeline (posts and reposts from accounts you follow), newest first. |
+| `search_posts` | `core` | `read_only` | read | Search public posts by text, with optional author, language, date and link-domain filters. |
+| `get_thread` | `core` | `read_only` | read | Read a whole thread: the post, its parent chain and replies, as a compact tree. |
+| `get_profile` | `core` | `read_only` | read | Get an account's profile, follow status in both directions and recent posts. |
+| `prepare_post` | `core` | `write` | read | Prepare a post, thread, reply or quote and return a preview to show the user; publishes nothing. |
+| `publish_post` | `core` | `write` | write | Publish exactly what prepare_post previewed, by its preview_id; asks the user to confirm where supported. |
+| `like_post` | `core` | `write` | write | Like a post; does nothing if you already liked it. |
+| `follow_user` | `core` | `write` | write | Follow an account; does nothing if you already follow it. |
+| `unlike_post` | `core` | `full` | destructive | Remove your like from a post; does nothing if you have not liked it. |
+| `unfollow_user` | `core` | `full` | destructive | Unfollow an account; does nothing if you do not follow it. |
+| `delete_post` | `core` | `full` | destructive | Delete one of your own posts permanently; does nothing if it is already gone. |
+| `get_followers` | `social` | `read_only` | read | List an account's followers, the accounts it follows, or followers you know. |
+| `get_post_engagement` | `social` | `read_only` | read | List who liked or reposted a post, or the posts that quote it. |
+| `search_users` | `social` | `read_only` | read | Search accounts by name, handle or bio. |
+| `get_suggested_users` | `social` | `read_only` | read | Suggest accounts to follow, for you or similar to a given account. |
+| `repost_post` | `social` | `write` | write | Repost a post to your followers; does nothing if you already reposted it. |
+| `mute_user` | `social` | `write` | write | Mute an account: hide its posts from your feeds; it is not told. |
+| `unmute_user` | `social` | `write` | write | Unmute an account; does nothing if it is not muted. |
+| `mark_notifications_read` | `social` | `write` | write | Mark all your notifications as read, as opening them in the app does. |
+| `unrepost_post` | `social` | `full` | destructive | Remove your repost of a post; does nothing if you have not reposted it. |
+| `block_user` | `social` | `full` | destructive | Block an account (public): no replies, mentions or follows from it. |
+| `unblock_user` | `social` | `full` | destructive | Unblock an account; does nothing if you have not blocked it. |
 
 | Prompt | Lowest mode | What it does |
 |---|---|---|
@@ -130,6 +146,7 @@ All configuration comes from environment variables. Secrets are never tool argum
 | `BLUESKY_HANDLE` | yes | | Your handle, e.g. `alice.bsky.social` |
 | `BLUESKY_APP_PASSWORD` | yes | | An [app password](https://bsky.app/settings/app-passwords) (`xxxx-xxxx-xxxx-xxxx`). The server refuses to start with anything else. |
 | `BLUESKY_MODE` | no | `read_only` | `read_only`, `write` or `full`. Tools outside the mode are not registered. |
+| `BLUESKY_TOOLSETS` | no | `core` | Extra tool groups, comma-separated: `social`, `feeds`, `lists`, `analytics`, `dm`, or `all` (everything except `dm`). `core` is always on. |
 | `BLUESKY_WRITE_BUDGET_PER_HOUR` | no | `30` | Maximum records written per hour (each post of a thread counts). `0` disables writes. |
 | `BLUESKY_REQUIRE_CONFIRMATION` | no | `false` | Ask the user before every write; refuse writes if the client cannot ask (no elicitation support). |
 | `BLUESKY_AUDIT_LOG` | no | | Path to a JSONL audit log of write attempts. Unset: audit entries go to the stderr log only. |
