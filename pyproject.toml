@@ -1,6 +1,6 @@
 [project]
 name = "bluesky-mcp"
-version = "0.0.1"
+version = "0.1.0"
 description = "Safe, Python-native MCP server for Bluesky (unofficial)"
 readme = "README.md"
 license = "MIT"
@@ -9,7 +9,7 @@ authors = [{ name = "Vladislav Kichutov", email = "v.kichutov@gmail.com" }]
 requires-python = ">=3.11"
 keywords = ["mcp", "mcp-server", "bluesky", "atproto", "llm", "ai-agents"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
@@ -30,6 +30,7 @@ dependencies = [
 Homepage = "https://github.com/vlad-kichutov/bluesky-mcp"
 Repository = "https://github.com/vlad-kichutov/bluesky-mcp"
 Issues = "https://github.com/vlad-kichutov/bluesky-mcp/issues"
+Changelog = "https://github.com/vlad-kichutov/bluesky-mcp/blob/main/CHANGELOG.md"
 
 [project.scripts]
 bluesky-mcp = "bluesky_mcp.__main__:main"
@@ -62,6 +63,13 @@ default-groups = ["dev", "eval"]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
+[tool.hatch.build.targets.sdist]
+# An explicit list, so local files (notes, editor settings) can never be shipped.
+include = [
+    "src", "tests", "evals", "scripts", "README.md", "LICENSE", "CHANGELOG.md",
+    "SECURITY.md", "CONTRIBUTING.md", "pyproject.toml", "uv.lock",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/bluesky_mcp"]
 
@@ -70,7 +78,7 @@ packages = ["src/bluesky_mcp"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-src = ["src", "tests", "evals"]
+src = ["src", "tests", "evals", "scripts"]
 
 [tool.ruff.lint]
 select = [
@@ -85,13 +93,14 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"scripts/**" = ["T201", "ANN401"]
 "evals/**" = ["T201", "ANN401"]  # a CLI; task files hold arbitrary JSON values
 "tests/**" = ["S101", "S105", "S603", "ANN", "PLR2004", "TRY301", "PT018"]
 
 # --- pyright ------------------------------------------------------------
 
 [tool.pyright]
-include = ["src", "tests", "evals"]
+include = ["src", "tests", "evals", "scripts"]
 pythonVersion = "3.11"
 typeCheckingMode = "strict"
 reportMissingTypeStubs = "error"

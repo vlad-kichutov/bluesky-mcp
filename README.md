@@ -5,39 +5,92 @@
 [![CI](https://github.com/vlad-kichutov/bluesky-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/vlad-kichutov/bluesky-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> **Status: pre-alpha.** Read and write tools work; packaging and release are in progress.
-> This is an unofficial project and is not affiliated with Bluesky Social PBC.
+> **Status: alpha (0.1.0).** All tools work and are tested against the live network;
+> the API may still change before 1.0. This is an unofficial project and is not
+> affiliated with Bluesky Social PBC.
+
+<!-- mcp-name: io.github.vlad-kichutov/bluesky-mcp -->
+
+<!-- demo: a GIF of a reply-to-mentions session with the confirmation dialog goes here -->
 
 ## Why
 
-- **Python-native.** Install and run with `uvx bluesky-mcp` (once published to PyPI).
+- **Python-native.** Run it with `uvx bluesky-mcp`, or as a Docker image.
 - **Safe writes by design.** Read-only by default. Writes go through *preview → commit*:
   the model can only publish exactly what was previewed.
 - **Prompt-injection aware.** Content written by other people comes back in clearly
   marked untrusted fields, with invisible control characters removed.
 
+## Quick start
+
+1. Create an [app password](https://bsky.app/settings/app-passwords) for the account.
+   Never give the server your main password: it refuses to start with one.
+2. Add the server to your client. It starts read-only; set `BLUESKY_MODE` to `write`
+   or `full` to allow writes (see [Tools](#tools)).
+
+**Claude Code:**
+
+```bash
+claude mcp add bluesky -e BLUESKY_HANDLE=alice.bsky.social -e BLUESKY_APP_PASSWORD=xxxx-xxxx-xxxx-xxxx -- uvx bluesky-mcp
+```
+
+**Claude Desktop** (`claude_desktop_config.json`) and **Cursor** (`~/.cursor/mcp.json`)
+use the same block:
+
+```json
+{
+  "mcpServers": {
+    "bluesky": {
+      "command": "uvx",
+      "args": ["bluesky-mcp"],
+      "env": {
+        "BLUESKY_HANDLE": "alice.bsky.social",
+        "BLUESKY_APP_PASSWORD": "xxxx-xxxx-xxxx-xxxx",
+        "BLUESKY_MODE": "read_only"
+      }
+    }
+  }
+}
+```
+
+**Docker** (non-root, amd64 and arm64): use `"command": "docker"` with
+`"args": ["run", "-i", "--rm", "-e", "BLUESKY_HANDLE", "-e", "BLUESKY_APP_PASSWORD", "-e", "BLUESKY_MODE", "ghcr.io/vlad-kichutov/bluesky-mcp"]`
+and the same `env` block.
+
+Then ask, for example: *"What did I miss on Bluesky today?"*, *"Which mentions have I
+not answered this week?"*, *"Draft a thread about our release and show it to me."*
+
 ## Tools
 
-### Read (every mode)
+Modes nest: `read_only` (default) < `write` < `full`. A tool outside the mode is not
+registered at all, so the model never sees it. The tables are generated from the server
+(`uv run python -m scripts.tool_docs`).
 
-| Tool | What it does |
-|---|---|
-| `get_notifications` | Your notifications (mentions, replies, quotes, follows, likes, reposts); filters by time, type, unread. Never marks them read. |
-| `find_unanswered_mentions` | Mentions, replies and quotes of you that you have not replied to yet. |
-| `get_timeline` | Your home timeline, optionally since a time (`24h`, `7d` or ISO 8601). |
-| `search_posts` | Search posts with author, language, date range, link-domain filters; sort by latest or top. |
-| `get_thread` | A whole thread from a bsky.app URL or AT-URI: parents and a depth-limited reply tree. |
-| `get_profile` | Profile, follow status in both directions and recent posts. Accepts handle, DID or URL. |
+<!-- tools:start -->
+| Tool | Lowest mode | Kind | What it does |
+|---|---|---|---|
+| `get_notifications` | `read_only` | read | List your notifications (mentions, replies, quotes, follows, likes, reposts), newest first. Does not mark them read. |
+| `find_unanswered_mentions` | `read_only` | read | Find mentions, replies and quotes of you that you have not replied to yet. |
+| `get_timeline` | `read_only` | read | Read your home timeline (posts and reposts from accounts you follow), newest first. |
+| `search_posts` | `read_only` | read | Search public posts by text, with optional author, language, date and link-domain filters. |
+| `get_thread` | `read_only` | read | Read a whole thread: the post, its parent chain and replies, as a compact tree. |
+| `get_profile` | `read_only` | read | Get an account's profile, follow status in both directions and recent posts. |
+| `prepare_post` | `write` | read | Prepare a post, thread, reply or quote and return a preview to show the user; publishes nothing. |
+| `publish_post` | `write` | write | Publish exactly what prepare_post previewed, by its preview_id; asks the user to confirm where supported. |
+| `like_post` | `write` | write | Like a post; does nothing if you already liked it. |
+| `follow_user` | `write` | write | Follow an account; does nothing if you already follow it. |
+| `unlike_post` | `full` | destructive | Remove your like from a post; does nothing if you have not liked it. |
+| `unfollow_user` | `full` | destructive | Unfollow an account; does nothing if you do not follow it. |
+| `delete_post` | `full` | destructive | Delete one of your own posts permanently; does nothing if it is already gone. |
 
-### Write (`BLUESKY_MODE=write` or `full`)
-
-| Tool | Mode | What it does |
+| Prompt | Lowest mode | What it does |
 |---|---|---|
-| `prepare_post` | write | Builds a post, thread, reply or quote and returns a preview with a `preview_id`. Publishes nothing. Detects links, @mentions and #hashtags, counts graphemes, splits text over 300 characters into a thread. |
-| `publish_post` | write | Publishes exactly what `prepare_post` previewed, by its one-time `preview_id`. |
-| `like_post` / `follow_user` | write | Like a post, follow an account. Idempotent. |
-| `unlike_post` / `unfollow_user` | full | Undo a like or a follow. |
-| `delete_post` | full | Delete one of **your own** posts. |
+| `daily_digest(since)` | `read_only` | Summarize what happened on Bluesky: notifications and timeline for a period. |
+| `reply_to_mentions(since)` | `write` | Find mentions you have not answered, draft replies and publish the ones you approve. |
+<!-- tools:end -->
+
+`prepare_post` builds posts, threads (text over 300 characters is split), replies and quotes,
+detects links, @mentions and #hashtags and counts graphemes, but publishes nothing.
 
 How writes are kept safe (details in [SECURITY.md](SECURITY.md)):
 
@@ -51,13 +104,6 @@ How writes are kept safe (details in [SECURITY.md](SECURITY.md)):
   posts is five).
 - **Audit log.** Every write attempt is logged; set `BLUESKY_AUDIT_LOG` to also keep a
   JSONL file (mode 0600, no post text).
-
-### Prompts
-
-| Prompt | Mode | What it does |
-|---|---|---|
-| `daily_digest(since="24h")` | all | Summarizes notifications and the timeline for a period. |
-| `reply_to_mentions(since="24h")` | write, full | Finds unanswered mentions, drafts replies and publishes the ones you approve, one preview at a time. |
 
 Every tool returns compact text for the model plus `structuredContent` with an output schema.
 Third-party text (posts, names, bios, alt text, link cards) is cleaned of invisible characters

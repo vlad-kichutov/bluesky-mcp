@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-09
+
+First release.
+
+### Added
+
+- Read tools: `get_notifications`, `find_unanswered_mentions`, `get_timeline`,
+  `search_posts`, `get_thread`, `get_profile`. They accept bsky.app URLs, AT-URIs,
+  handles and DIDs, return compact text plus `structuredContent`, and mark all
+  third-party text as untrusted.
+- Write tools behind `BLUESKY_MODE`: `prepare_post` / `publish_post` (preview, then
+  commit by a one-time `preview_id`), `like_post`, `follow_user`, and in `full` mode
+  `unlike_post`, `unfollow_user`, `delete_post`.
+- Write safety on the server: confirmation through MCP elicitation, an hourly write
+  budget, a JSONL audit log without post text, app-password-only login.
+- Prompts `daily_digest` and `reply_to_mentions`.
+- Tool-selection eval (40 tasks, 10 held out) and a token budget test for tool definitions.
+- Optional OpenTelemetry tracing (`bluesky-mcp[otel]`).
+- PyPI package, Docker image on GHCR (amd64, arm64) and an MCP Registry entry.
+
+[Unreleased]: https://github.com/vlad-kichutov/bluesky-mcp/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/vlad-kichutov/bluesky-mcp/releases/tag/v0.1.0

@@ -1,0 +1,16 @@
+name: Idea
+description: A tool, prompt or option that would help.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: What do you want to do on Bluesky through your assistant?
+      description: Describe the task, not the implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What happens today
+      description: Which tool the model uses now, or why none fits.

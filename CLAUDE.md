@@ -15,6 +15,8 @@ uv run pytest --run-live                  # also run live tests (needs a test ac
 uv run --env-file .env bluesky-mcp        # run the server over stdio
 uv run --env-file .env python -m evals.run --label NAME   # tool-selection eval (Claude API, costs money)
 npx @modelcontextprotocol/inspector uv run --env-file .env bluesky-mcp
+uv run python -m scripts.tool_docs        # regenerate README tool tables (a test checks them)
+uv run python scripts/check_release.py v0.1.0   # all versions and registry markers agree
 ```
 
 ## Conventions

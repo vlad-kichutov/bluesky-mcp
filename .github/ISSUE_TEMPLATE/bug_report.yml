@@ -1,0 +1,39 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Security problems: please do not file them here; see SECURITY.md.
+        Never paste your app password, and remove handles you do not want public.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you asked the client to do, what the server did, what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server log (stderr)
+      description: Run with BLUESKY_LOG_LEVEL=DEBUG if you can.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: bluesky-mcp version
+      placeholder: "0.1.0 (uvx), or the Docker tag"
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: MCP client and version
+      placeholder: Claude Desktop 1.2, Claude Code 2.1, Cursor ...
+  - type: dropdown
+    id: mode
+    attributes:
+      label: BLUESKY_MODE
+      options: [read_only, write, full]
