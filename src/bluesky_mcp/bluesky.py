@@ -878,7 +878,7 @@ class AtprotoBlueskyClient:
         return AccountsResult(items=[convert_account(a) for a in items])
 
     async def repost(self, post: StrongRef) -> str:
-        r = await self._call("repost", lambda c: c.repost(post.uri, post.cid))
+        r = await self._call("repost", lambda c: c.repost(post.uri, post.cid), retry_network=False)
         return r.uri
 
     async def unrepost(self, repost_uri: str) -> None:
@@ -899,7 +899,7 @@ class AtprotoBlueskyClient:
             )
             return c.app.bsky.graph.block.create(c.me.did, record)
 
-        r = await self._call("block", send)
+        r = await self._call("block", send, retry_network=False)
         return r.uri
 
     async def unblock(self, block_uri: str) -> None:
@@ -966,7 +966,11 @@ class AtprotoBlueskyClient:
 
     async def bookmark(self, post: StrongRef) -> None:
         data = models.AppBskyBookmarkCreateBookmark.Data(uri=post.uri, cid=post.cid)
-        await self._call("create_bookmark", lambda c: c.app.bsky.bookmark.create_bookmark(data))
+        await self._call(
+            "create_bookmark",
+            lambda c: c.app.bsky.bookmark.create_bookmark(data),
+            retry_network=False,
+        )
 
     async def unbookmark(self, uri: str) -> None:
         data = models.AppBskyBookmarkDeleteBookmark.Data(uri=uri)
@@ -1025,7 +1029,7 @@ class AtprotoBlueskyClient:
             )
             return c.app.bsky.graph.list.create(c.me.did, record)
 
-        return (await self._call("create_list", send)).uri
+        return (await self._call("create_list", send, retry_network=False)).uri
 
     async def add_to_list(self, list_uri: str, did: str) -> str:
         def send(c: AsyncClient) -> Awaitable[models.AppBskyGraphListitem.CreateRecordResponse]:
@@ -1036,7 +1040,7 @@ class AtprotoBlueskyClient:
             )
             return c.app.bsky.graph.listitem.create(c.me.did, record)
 
-        return (await self._call("add_to_list", send)).uri
+        return (await self._call("add_to_list", send, retry_network=False)).uri
 
     async def remove_from_list(self, item_uri: str) -> None:
         repo, _, rkey = item_uri.removeprefix("at://").partition("/app.bsky.graph.listitem/")

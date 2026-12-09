@@ -7,6 +7,7 @@ by a scripted fake.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, cast
@@ -837,6 +838,27 @@ async def test_writes_are_not_retried_after_network_errors() -> None:
         )
     assert h.fake.calls == ["send_post"]
     assert h.sleeps == []
+
+
+_REF = StrongRef(uri="at://did:plc:b/app.bsky.feed.post/p", cid="c")
+_Write = Callable[[AtprotoBlueskyClient], Awaitable[object]]
+_CREATES: list[tuple[str, _Write]] = [
+    ("repost", lambda c: c.repost(_REF)),
+    ("app.bsky.graph.block.create", lambda c: c.block("did:plc:bob")),
+    ("app.bsky.bookmark.create_bookmark", lambda c: c.bookmark(_REF)),
+    ("app.bsky.graph.list.create", lambda c: c.create_list("L", None, "curate")),
+    ("app.bsky.graph.listitem.create", lambda c: c.add_to_list("at://l", "did:plc:bob")),
+]
+
+
+@pytest.mark.parametrize(("name", "call"), _CREATES, ids=[n for n, _ in _CREATES])
+async def test_creating_records_is_not_retried_after_network_errors(
+    name: str, call: Callable[[AtprotoBlueskyClient], Awaitable[object]]
+) -> None:
+    h = Harness([NetworkError(), None])
+    with pytest.raises(UpstreamError, match="may or may not have been applied"):
+        await call(h.client)
+    assert h.fake.calls == [name]
 
 
 async def test_writes_are_retried_after_rate_limits() -> None:
