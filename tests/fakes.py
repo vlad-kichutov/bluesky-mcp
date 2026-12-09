@@ -19,6 +19,9 @@ from bluesky_mcp.models import (
     FeedInfo,
     FeedsResult,
     Link,
+    ListInfo,
+    ListResult,
+    ListsResult,
     Me,
     Notification,
     NotificationsResult,
@@ -28,13 +31,14 @@ from bluesky_mcp.models import (
     Profile,
     ReplyRule,
     SearchResult,
+    StarterPackInfo,
     StrongRef,
     ThreadNode,
     ThreadResult,
     Trend,
     TrendsResult,
 )
-from bluesky_mcp.untrusted import untrusted
+from bluesky_mcp.untrusted import Untrusted, untrusted
 
 NOW = datetime.now(UTC)
 T = TypeVar("T")
@@ -160,6 +164,11 @@ class FakeBluesky:
     saved_feed_uris: list[str] = field(default_factory=list[str])
     trends: list[Trend] = field(default_factory=list[Trend])
     bookmarks: list[Post] = field(default_factory=list[Post])
+    lists: dict[str, ListResult] = field(default_factory=dict[str, ListResult])
+    """By AT-URI, with all members."""
+    list_items: dict[tuple[str, str], str] = field(default_factory=dict[tuple[str, str], str])
+    """(list URI, member DID) -> AT-URI of the list item record."""
+    starter_packs: dict[str, StarterPackInfo] = field(default_factory=dict[str, StarterPackInfo])
 
     def _record(self, name: str, **kwargs: Any) -> None:
         self.calls.append((name, kwargs))
@@ -401,6 +410,54 @@ class FakeBluesky:
     async def unbookmark(self, uri: str) -> None:
         self._write("unbookmark", uri=uri)
 
+    # -- lists --
+
+    async def get_lists(self, actor: str, *, limit: int, cursor: str | None) -> ListsResult:
+        self._record("get_lists", actor=actor, limit=limit, cursor=cursor)
+        mine = [
+            r.list
+            for r in self.lists.values()
+            if actor in (r.list.creator.did, r.list.creator.handle)
+        ]
+        page, next_cursor = _paginate(mine, limit, cursor)
+        return ListsResult(items=page, next_cursor=next_cursor)
+
+    async def get_list(self, uri: str, *, limit: int, cursor: str | None) -> ListResult:
+        self._record("get_list", uri=uri, limit=limit, cursor=cursor)
+        if uri not in self.lists:
+            raise NotFoundError("List not found.")
+        found = self.lists[uri]
+        page, next_cursor = _paginate(found.members, limit, cursor)
+        return ListResult(list=found.list, members=page, next_cursor=next_cursor)
+
+    async def get_starter_pack(self, uri: str) -> StarterPackInfo:
+        self._record("get_starter_pack", uri=uri)
+        if uri not in self.starter_packs:
+            raise NotFoundError("Starter pack not found.")
+        return self.starter_packs[uri]
+
+    async def find_list_item(self, list_uri: str, did: str) -> str | None:
+        self._record("find_list_item", list_uri=list_uri, did=did)
+        return self.list_items.get((list_uri, did))
+
+    async def create_list(self, name: str, description: str | None, purpose: str) -> str:
+        self._write("create_list", list_name=name, description=description, purpose=purpose)
+        uri = f"at://{ME.did}/app.bsky.graph.list/new{len(self.lists)}"
+        self.lists[uri] = ListResult(list=list_info(uri.rsplit("/", 1)[-1], "me", name), members=[])
+        return uri
+
+    async def add_to_list(self, list_uri: str, did: str) -> str:
+        self._write("add_to_list", list_uri=list_uri, did=did)
+        item = f"at://{ME.did}/app.bsky.graph.listitem/i{len(self.list_items)}"
+        self.list_items[(list_uri, did)] = item
+        return item
+
+    async def remove_from_list(self, item_uri: str) -> None:
+        self._write("remove_from_list", item_uri=item_uri)
+
+    async def delete_list(self, uri: str) -> None:
+        self._write("delete_list", uri=uri)
+
 
 def thread_with_replies(
     root: Post, replies: list[Post], parents: list[Post] | None = None
@@ -477,4 +534,16 @@ def feed_info(rkey: str, by: str = "alice", name: str = "MCP news") -> FeedInfo:
         description=untrusted("Posts about the Model Context Protocol"),
         creator=author(by),
         like_count=12,
+    )
+
+
+def list_info(rkey: str, by: str = "me", name: str = "MCP people", **kw: Any) -> ListInfo:
+    return ListInfo(
+        uri=f"at://did:plc:{by}/app.bsky.graph.list/{rkey}",
+        url=f"https://bsky.app/profile/{by}.bsky.social/lists/{rkey}",
+        name=untrusted(name) or Untrusted(untrusted=""),
+        description=untrusted("People who build MCP servers"),
+        purpose=kw.pop("purpose", "curate"),
+        creator=author(by),
+        member_count=kw.pop("member_count", 2),
     )

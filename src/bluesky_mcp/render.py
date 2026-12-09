@@ -19,6 +19,9 @@ from bluesky_mcp.models import (
     EngagementResult,
     Facet,
     FeedsResult,
+    ListInfo,
+    ListResult,
+    ListsResult,
     Notification,
     NotificationsResult,
     Post,
@@ -30,6 +33,7 @@ from bluesky_mcp.models import (
     ProfileResult,
     PublishResult,
     SearchResult,
+    StarterPackInfo,
     ThreadNode,
     ThreadResult,
     TrendsResult,
@@ -351,6 +355,10 @@ _DONE = {
     "marked_read": ("Notifications marked as read", "Nothing to mark."),
     "bookmarked": ("Bookmarked", "Already bookmarked; nothing changed."),
     "unbookmarked": ("Bookmark removed", "Not bookmarked; nothing changed."),
+    "list_created": ("List created", "You already have a list with this name; nothing changed."),
+    "list_deleted": ("List deleted", "The list is already gone; nothing changed."),
+    "added_to_list": ("Added to the list", "Already in the list; nothing changed."),
+    "removed_from_list": ("Removed from the list", "Not in the list; nothing changed."),
 }
 
 
@@ -406,6 +414,66 @@ def feeds(result: FeedsResult, *, empty: str = "No feeds.") -> str:
         lines.append(f"{f.url}  {f.uri}")
         blocks.append("\n".join(lines))
     return f"{len(result.items)} feeds:\n\n" + "\n\n".join(blocks) + _footer(result.next_cursor)
+
+
+_PURPOSE = {
+    "curate": "list",
+    "mod": "moderation list",
+    "reference": "reference list",
+    "other": "list",
+}
+
+
+def list_line(item: ListInfo) -> str:
+    count = f", {item.member_count} members" if item.member_count is not None else ""
+    return f"{_u(item.name)} ({_PURPOSE[item.purpose]} by {author(item.creator)}{count})"
+
+
+def lists(result: ListsResult, *, empty: str = "No lists.") -> str:
+    if not result.items:
+        return empty + _footer(result.next_cursor)
+    blocks: list[str] = []
+    for i, item in enumerate(result.items, 1):
+        lines = [f"[{i}] {list_line(item)}"]
+        if item.description:
+            lines.append(_u(item.description))
+        lines.append(f"{item.url}  {item.uri}")
+        blocks.append("\n".join(lines))
+    return f"{len(result.items)} lists:\n\n" + "\n\n".join(blocks) + _footer(result.next_cursor)
+
+
+def list_detail(result: ListResult) -> str:
+    head = [list_line(result.list)]
+    if result.list.description:
+        head.append(_u(result.list.description))
+    head.append(f"{result.list.url}  {result.list.uri}")
+    members = accounts(
+        AccountsResult(items=result.members, next_cursor=result.next_cursor),
+        empty="No members.",
+    )
+    return "\n".join(head) + "\n\nMembers: " + members
+
+
+def starter_pack(sp: StarterPackInfo) -> str:
+    lines = [f"Starter pack {_u(sp.name)} by {author(sp.creator)}", sp.url]
+    if sp.description:
+        lines.append(_u(sp.description))
+    joined = [
+        f"{n} {label}"
+        for n, label in ((sp.joined_this_week, "joined this week"), (sp.joined_all_time, "in all"))
+        if n is not None
+    ]
+    if joined:
+        lines.append("People who joined with it: " + ", ".join(joined))
+    if sp.feeds:
+        lines.append("\nFeeds:")
+        lines += [f"- {_u(f.name) or '(no name)'} {f.url}" for f in sp.feeds]
+    if sp.members_sample:
+        lines.append("\nSome of its accounts:")
+        lines += [f"- {account(a)}" for a in sp.members_sample]
+    if sp.list_uri:
+        lines.append(f"\nAll accounts: get_list with {sp.list_uri}")
+    return "\n".join(lines)
 
 
 def trends(result: TrendsResult) -> str:

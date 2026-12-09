@@ -39,8 +39,10 @@ All of these are enforced by the server. Tool annotations (`readOnlyHint`,
    process memory, valid for 10 minutes and usable once. Content cannot be changed
    between preview and publish.
 3. **Confirmation by the user** (T1, T2). If the client supports MCP elicitation,
-   the server asks the user before `publish_post`, `unlike_post`, `unfollow_user`
-   and `delete_post`, showing the exact text or target. Quoted text is prefixed
+   the server asks the user before `publish_post` and every destructive tool
+   (`unlike_post`, `unfollow_user`, `delete_post`, `unrepost_post`, `block_user`,
+   `unblock_user`, `remove_from_list`, `delete_list`) and before adding anyone to
+   a moderation list, showing the exact text or target. Quoted text is prefixed
    with a bar on every line and long runs of blank lines are collapsed, so the
    text cannot pose as part of the question or hide its own ending. Decline or cancel means
    nothing is written. The model cannot answer this question: it goes from the
@@ -73,8 +75,9 @@ All of these are enforced by the server. Tool annotations (`readOnlyHint`,
    lives only in memory; stdout carries only MCP messages.
 7. **Write budget** (T4). At most `BLUESKY_WRITE_BUDGET_PER_HOUR` records
    (default 30) in any sliding hour; each post of a thread counts, and so do
-   reposts and blocks. Private actions that write no public record (mutes, read
-   markers) are audited but not counted. Writes are not
+   reposts, blocks and list changes. Private actions that write no public record
+   (mutes, bookmarks, read markers) are audited but not counted. Deleting a list
+   counts once, although it also removes the records of its members. Writes are not
    retried after network errors, because the first attempt may have succeeded.
 8. **Audit log.** Every write attempt is logged with time, tool, target, preview
    hash and result (`ok`, `error`, `declined`, `refused`), including attempts

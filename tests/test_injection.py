@@ -28,13 +28,22 @@ from bluesky_mcp import render
 from bluesky_mcp.bluesky import (
     convert_account,
     convert_feed,
+    convert_list,
     convert_notification,
     convert_post,
     convert_profile,
+    convert_starter_pack,
     convert_trend,
 )
 from bluesky_mcp.config import Settings
-from bluesky_mcp.models import AccountsResult, EngagementResult, FeedsResult, TrendsResult
+from bluesky_mcp.models import (
+    AccountsResult,
+    EngagementResult,
+    FeedsResult,
+    ListResult,
+    ListsResult,
+    TrendsResult,
+)
 from bluesky_mcp.server import build_server
 from bluesky_mcp.untrusted import CLOSE_TAG, OPEN_TAG
 from tests.fakes import FakeBluesky
@@ -220,7 +229,42 @@ def test_list_surfaces(payload: str) -> None:
         )
     )
     trends = TrendsResult(items=[trend] if trend else [])
+    evil = models.AppBskyActorDefs.ProfileView(
+        did="did:plc:evil", handle="evil.bsky.social", display_name=payload, description=payload
+    )
+    # model_construct: the AppView may send what the lexicon would reject.
+    list_view = models.AppBskyGraphDefs.ListView.model_construct(
+        uri="at://did:plc:evil/app.bsky.graph.list/l",
+        cid="cl",
+        creator=evil,
+        name=payload,
+        description=payload,
+        purpose="app.bsky.graph.defs#curatelist",
+        indexed_at=TS,
+    )
+    detail = ListResult(list=convert_list(list_view), members=[convert_account(evil)])
+    lists = ListsResult(items=[detail.list])
+    pack = convert_starter_pack(
+        models.AppBskyGraphDefs.StarterPackView(
+            uri="at://did:plc:evil/app.bsky.graph.starterpack/s",
+            cid="cs",
+            creator=models.AppBskyActorDefs.ProfileViewBasic(
+                did="did:plc:evil", handle="evil.bsky.social", display_name=payload
+            ),
+            record=models.AppBskyGraphStarterpack.Record.model_construct(
+                name=payload, description=payload, list=list_view.uri, created_at=TS
+            ),
+            indexed_at=TS,
+            list_items_sample=[
+                models.AppBskyGraphDefs.ListItemView(uri="at://did:plc:evil/x/i", subject=evil)
+            ],
+            feeds=[feed],
+        )
+    )
     for text, model in (
+        (render.lists(lists), lists),
+        (render.list_detail(detail), detail),
+        (render.starter_pack(pack), pack),
         (render.accounts(accounts), accounts),
         (render.engagement(quotes), quotes),
         (render.feeds(feeds), feeds),

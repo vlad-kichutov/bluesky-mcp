@@ -454,6 +454,10 @@ class ScriptedAsyncClient:
 
     async def apply(self, data: models.ComAtprotoRepoApplyWrites.Data) -> Any:
         creates = [w for w in data.writes if isinstance(w, models.ComAtprotoRepoApplyWrites.Create)]
+        if not creates:  # only deletes: cleaning up a list
+            deletes = [(w.collection, w.rkey) for w in data.writes]
+            self.applied_deletes = [*getattr(self, "applied_deletes", []), deletes]
+            return self._next("apply_deletes")
         record = creates[0].value
         assert isinstance(record, models.AppBskyFeedPost.Record)
         sent = {
@@ -1216,4 +1220,125 @@ async def test_bookmarks() -> None:
     assert h.fake.calls[1:] == [
         "app.bsky.bookmark.create_bookmark",
         "app.bsky.bookmark.delete_bookmark",
+    ]
+
+
+# --- lists ----------------------------------------------------------------------------
+
+
+def list_view(rkey: str = "l", purpose: str = "app.bsky.graph.defs#curatelist") -> Any:
+    return models.AppBskyGraphDefs.ListView(
+        uri=f"at://did:plc:me/app.bsky.graph.list/{rkey}",
+        cid="cl",
+        creator=profile_views("me")[0],
+        name="Friends",
+        purpose=purpose,
+        indexed_at=TS,
+        list_item_count=2,
+    )
+
+
+def list_items(*names: str) -> list[models.AppBskyGraphDefs.ListItemView]:
+    return [
+        models.AppBskyGraphDefs.ListItemView(
+            uri=f"at://did:plc:me/app.bsky.graph.listitem/{n}", subject=view
+        )
+        for n, view in zip(names, profile_views(*names), strict=True)
+    ]
+
+
+async def test_list_reads() -> None:
+    pack = models.AppBskyGraphDefs.StarterPackView(
+        uri="at://did:plc:me/app.bsky.graph.starterpack/sp",
+        cid="cs",
+        creator=models.AppBskyActorDefs.ProfileViewBasic(did="did:plc:me", handle="me.bsky.social"),
+        record=models.AppBskyGraphStarterpack.Record(
+            name="Builders", list=list_view().uri, created_at=TS
+        ),
+        indexed_at=TS,
+        list=models.AppBskyGraphDefs.ListViewBasic(
+            uri=list_view().uri, cid="cl", name="Friends", purpose="app.bsky.graph.defs#curatelist"
+        ),
+        list_items_sample=list_items("bob"),
+        feeds=[generator()],
+        joined_week_count=1,
+    )
+    h = Harness(
+        [
+            models.AppBskyGraphGetLists.Response(
+                lists=[
+                    list_view(),
+                    list_view("m", "app.bsky.graph.defs#modlist"),
+                    list_view("x", "weird"),
+                ],
+                cursor="c",
+            ),
+            models.AppBskyGraphGetList.Response(list=list_view(), items=list_items("bob", "carol")),
+            models.AppBskyGraphGetStarterPack.Response(starter_pack=pack),
+        ]
+    )
+    lists = await h.client.get_lists("did:plc:me", limit=5, cursor=None)
+    assert [x.purpose for x in lists.items] == ["curate", "mod", "other"]
+    assert lists.items[0].url == "https://bsky.app/profile/me.bsky.social/lists/l"
+    detail = await h.client.get_list(list_view().uri, limit=5, cursor=None)
+    assert [m.handle for m in detail.members] == ["bob.bsky.social", "carol.bsky.social"]
+    sp = await h.client.get_starter_pack(pack.uri)
+    assert sp.url == "https://bsky.app/starter-pack/me.bsky.social/sp"
+    assert (sp.name.untrusted, sp.list_uri, sp.joined_this_week) == ("Builders", list_view().uri, 1)
+    assert [a.handle for a in sp.members_sample] == ["bob.bsky.social"]
+
+
+async def test_find_list_item_pages_through_your_lists() -> None:
+    def page(rkey: str, item: str | None, cursor: str | None) -> Any:
+        entry = models.AppBskyGraphGetListsWithMembership.ListWithMembership(
+            list=list_view(rkey),
+            list_item=list_items(item)[0] if item else None,
+        )
+        return models.AppBskyGraphGetListsWithMembership.Response(
+            lists_with_membership=[entry], cursor=cursor
+        )
+
+    target = list_view("b").uri
+    h = Harness([page("a", None, "c1"), page("b", "bob", None), page("a", None, None)])
+    assert await h.client.find_list_item(target, "did:plc:bob") == (
+        "at://did:plc:me/app.bsky.graph.listitem/bob"
+    )
+    assert await h.client.find_list_item(target, "did:plc:bob") is None
+
+
+async def test_list_writes() -> None:
+    created = models.AppBskyGraphList.CreateRecordResponse(uri=list_view().uri, cid="c")
+    item = models.AppBskyGraphListitem.CreateRecordResponse(
+        uri="at://did:plc:me/app.bsky.graph.listitem/i", cid="c"
+    )
+    h = Harness([created, item, True])
+    assert await h.client.create_list("Friends", None, "mod") == list_view().uri
+    assert await h.client.add_to_list(list_view().uri, "did:plc:bob") == item.uri
+    await h.client.remove_from_list(item.uri)
+    args = {name: a for name, a, _ in h.fake.args}
+    repo, record = args["app.bsky.graph.list.create"]
+    assert (repo, record.name, record.purpose) == (
+        "did:plc:me",
+        "Friends",
+        "app.bsky.graph.defs#modlist",
+    )
+    assert args["app.bsky.graph.listitem.create"][1].subject == "did:plc:bob"
+    assert args["app.bsky.graph.listitem.delete"] == ("did:plc:me", "i")
+
+
+async def test_delete_list_removes_its_items() -> None:
+    h = Harness(
+        [
+            models.AppBskyGraphGetList.Response(
+                list=list_view(), items=list_items("bob"), cursor="c"
+            ),
+            models.AppBskyGraphGetList.Response(list=list_view(), items=list_items("carol")),
+            True,
+            UpstreamError("boom"),  # cleanup failure is logged, not raised
+        ]
+    )
+    await h.client.delete_list(list_view().uri)
+    assert h.fake.calls[-2:] == ["app.bsky.graph.list.delete", "apply_deletes"]
+    assert h.fake.applied_deletes == [
+        [("app.bsky.graph.listitem", "bob"), ("app.bsky.graph.listitem", "carol")]
     ]

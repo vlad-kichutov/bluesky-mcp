@@ -21,6 +21,9 @@ All notable changes to this project are documented here. The format follows
   `unblock_user` (both ask the user first).
 - `feeds` toolset: `get_feed`, `search_feeds`, `get_saved_feeds`,
   `get_trending_topics`, `get_bookmarks`, `bookmark_post`, `unbookmark_post`.
+- `lists` toolset: `get_lists`, `get_list`, `get_starter_pack`, `create_list`,
+  `add_to_list`, and in `full` mode `remove_from_list` and `delete_list` (both
+  ask the user first). Adding to a moderation list always asks.
 
 ### Changed
 

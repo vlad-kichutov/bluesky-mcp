@@ -28,6 +28,8 @@ DESTRUCTIVE = {
     "unrepost_post",
     "block_user",
     "unblock_user",
+    "remove_from_list",
+    "delete_list",
 }
 WRITES = DESTRUCTIVE | {
     "publish_post",
@@ -39,6 +41,8 @@ WRITES = DESTRUCTIVE | {
     "mark_notifications_read",
     "bookmark_post",
     "unbookmark_post",
+    "create_list",
+    "add_to_list",
 }
 
 

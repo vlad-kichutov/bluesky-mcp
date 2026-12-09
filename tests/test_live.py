@@ -292,3 +292,45 @@ async def test_feeds_round_trip(
         finally:
             removed = await eventually(mcp, "unbookmark_post", {"post": target})
         assert removed["changed"] is True
+
+
+async def test_lists_round_trip(
+    live_settings: Settings, live_client: AtprotoBlueskyClient, tmp_path: Path
+) -> None:
+    """A list on the TEST account: create, add, read, remove, delete."""
+    settings = live_settings.model_copy(
+        update={
+            "mode": Mode.FULL,
+            "require_confirmation": False,
+            "toolsets": frozenset({Toolset.CORE, Toolset.LISTS}),
+        }
+    )
+    safety = WriteSafety(
+        previews=PreviewStore(), budget=WriteBudget(10), audit=AuditLog(tmp_path / "a.jsonl")
+    )
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    async with Client(build_server(settings, client=live_client, safety=safety)) as mcp:
+
+        async def ok(tool: str, args: dict[str, Any]) -> dict[str, Any]:
+            result = await mcp.call_tool(tool, args)
+            assert not result.is_error, result.content
+            assert result.structured_content is not None
+            return result.structured_content
+
+        created = await ok(
+            "create_list", {"name": f"mcp test {stamp}", "description": "deleted soon"}
+        )
+        uri = created["record_uri"]
+        try:
+            assert created["changed"] is True
+            added = await eventually(mcp, "add_to_list", {"list": uri, "actor": "bsky.app"})
+            assert added["changed"] is True
+            await asyncio.sleep(3)  # let the AppView index the member
+            members = (await ok("get_list", {"list": uri}))["members"]
+            assert [m["handle"] for m in members] == ["bsky.app"]
+            assert (await ok("add_to_list", {"list": uri, "actor": "bsky.app"}))["changed"] is False
+            removed = await ok("remove_from_list", {"list": uri, "actor": "bsky.app"})
+            assert removed["changed"] is True
+        finally:
+            deleted = await eventually(mcp, "delete_list", {"list": uri})
+        assert deleted["changed"] is True

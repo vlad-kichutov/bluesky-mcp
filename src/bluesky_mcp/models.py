@@ -221,6 +221,51 @@ class FeedsResult(_Model):
     next_cursor: str | None = None
 
 
+ListPurpose = Literal["curate", "mod", "reference", "other"]
+
+
+class ListInfo(_Model):
+    """A list of accounts: a curated list, or a moderation list to mute or block."""
+
+    uri: str = Field(description="AT-URI; pass it, or url, to get_list and the list writes.")
+    url: str
+    name: Untrusted
+    description: Untrusted | None = None
+    purpose: ListPurpose
+    creator: Author
+    member_count: int | None = None
+
+
+class ListsResult(_Model):
+    items: list[ListInfo]
+    next_cursor: str | None = None
+
+
+class ListResult(_Model):
+    """A list with a page of its members."""
+
+    list: ListInfo
+    members: list[Account]
+    next_cursor: str | None = None
+
+
+class StarterPackInfo(_Model):
+    """A starter pack: accounts and feeds someone recommends to new users."""
+
+    uri: str
+    url: str
+    name: Untrusted
+    description: Untrusted | None = None
+    creator: Author
+    list_uri: str | None = Field(
+        default=None, description="Its list of accounts; get_list shows every member."
+    )
+    members_sample: list[Account] = Field(default_factory=list[Account])
+    feeds: list[FeedInfo] = Field(default_factory=list[FeedInfo])
+    joined_this_week: int | None = None
+    joined_all_time: int | None = None
+
+
 class Trend(_Model):
     """A topic trending on Bluesky. Topics come from what people post."""
 
@@ -423,13 +468,19 @@ WriteAction = Literal[
     "marked_read",
     "bookmarked",
     "unbookmarked",
+    "list_created",
+    "list_deleted",
+    "added_to_list",
+    "removed_from_list",
 ]
 
 
 class WriteResult(_Model):
     action: WriteAction
-    target: str = Field(description="AT-URI of the post or DID of the account.")
+    target: str = Field(description="AT-URI of the post or list, or DID of the account.")
     url: str | None = Field(default=None, description="bsky.app URL of the target.")
     changed: bool = Field(description="False if it was already in this state; nothing written.")
-    record_uri: str | None = Field(default=None, description="AT-URI of the new like or follow.")
+    record_uri: str | None = Field(
+        default=None, description="AT-URI of the new record (like, follow, list...)."
+    )
     budget_left: int = Field(description="Writes left in the current hour.")

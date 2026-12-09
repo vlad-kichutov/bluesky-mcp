@@ -16,8 +16,8 @@ from bluesky_mcp import render
 from bluesky_mcp.bluesky import BlueskyClient
 from bluesky_mcp.models import FeedsResult, PostsResult, StrongRef, TrendsResult, WriteResult
 from bluesky_mcp.params import DEFAULT_LIMIT, Cursor, Limit, Verbosity
-from bluesky_mcp.refs import FEED, parse_record
-from bluesky_mcp.tools.common import resolve_post_uri, tool_result
+from bluesky_mcp.refs import FEED
+from bluesky_mcp.tools.common import resolve_post_uri, resolve_record_uri, tool_result
 from bluesky_mcp.tools.errors import translate_errors
 from bluesky_mcp.tools.read import READ_ONLY, PostArg, visible
 from bluesky_mcp.tools.writekit import (
@@ -55,10 +55,8 @@ def register_feed_tools(  # noqa: PLR0915
     ) -> Annotated[CallToolResult, PostsResult]:
         """Read the posts of a custom feed, such as Discover or a topic feed."""
         with translate_errors():
-            ref = parse_record(feed, FEED)
-            if not ref.is_resolved:
-                ref = ref.with_repo(await client.resolve_handle(ref.repo))
-            page = await client.get_feed(ref.at_uri(), limit=limit, cursor=cursor)
+            uri = await resolve_record_uri(client, feed, FEED)
+            page = await client.get_feed(uri, limit=limit, cursor=cursor)
             result = page.model_copy(update={"items": [visible(p, verbosity) for p in page.items]})
             return tool_result(result, render.posts(result, empty="No posts in this feed."))
 

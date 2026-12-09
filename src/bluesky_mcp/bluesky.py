@@ -52,6 +52,10 @@ from bluesky_mcp.models import (
     FeedsResult,
     FollowListKind,
     Link,
+    ListInfo,
+    ListPurpose,
+    ListResult,
+    ListsResult,
     Me,
     Notification,
     NotificationsResult,
@@ -62,17 +66,28 @@ from bluesky_mcp.models import (
     QuotedPost,
     ReplyRule,
     SearchResult,
+    StarterPackInfo,
     StrongRef,
     ThreadNode,
     ThreadResult,
     Trend,
     TrendsResult,
 )
-from bluesky_mcp.refs import FEED, WEB_BASE, post_web_url, profile_web_url, record_web_url
+from bluesky_mcp.refs import (
+    FEED,
+    LIST,
+    STARTER_PACK,
+    WEB_BASE,
+    post_web_url,
+    profile_web_url,
+    record_web_url,
+    rkey_of,
+)
 from bluesky_mcp.untrusted import (
     ALT_MAX_LEN,
     DESCRIPTION_MAX_LEN,
     TITLE_MAX_LEN,
+    Untrusted,
     safe_at_uri,
     safe_langs,
     safe_url,
@@ -250,6 +265,28 @@ class BlueskyClient(Protocol):
     async def bookmark(self, post: StrongRef) -> None: ...
 
     async def unbookmark(self, uri: str) -> None: ...
+
+    # -- lists --
+
+    async def get_lists(self, actor: str, *, limit: int, cursor: str | None) -> ListsResult: ...
+
+    async def get_list(self, uri: str, *, limit: int, cursor: str | None) -> ListResult: ...
+
+    async def get_starter_pack(self, uri: str) -> StarterPackInfo: ...
+
+    async def find_list_item(self, list_uri: str, did: str) -> str | None:
+        """AT-URI of the record that puts ``did`` in one of your lists, if any."""
+        ...
+
+    async def create_list(self, name: str, description: str | None, purpose: str) -> str: ...
+
+    async def add_to_list(self, list_uri: str, did: str) -> str: ...
+
+    async def remove_from_list(self, item_uri: str) -> None: ...
+
+    async def delete_list(self, uri: str) -> None:
+        """Delete one of your lists and the records that put accounts in it."""
+        ...
 
 
 # --- implementation ---------------------------------------------------------------
@@ -935,6 +972,104 @@ class AtprotoBlueskyClient:
         data = models.AppBskyBookmarkDeleteBookmark.Data(uri=uri)
         await self._call("delete_bookmark", lambda c: c.app.bsky.bookmark.delete_bookmark(data))
 
+    # -- lists --
+
+    async def get_lists(self, actor: str, *, limit: int, cursor: str | None) -> ListsResult:
+        params = models.AppBskyGraphGetLists.Params(actor=actor, limit=limit, cursor=cursor)
+        r = await self._call("get_lists", lambda c: c.app.bsky.graph.get_lists(params))
+        return ListsResult(items=[convert_list(v) for v in r.lists], next_cursor=r.cursor)
+
+    async def get_list(self, uri: str, *, limit: int, cursor: str | None) -> ListResult:
+        params = models.AppBskyGraphGetList.Params(list=uri, limit=limit, cursor=cursor)
+        r = await self._call("get_list", lambda c: c.app.bsky.graph.get_list(params))
+        return ListResult(
+            list=convert_list(r.list),
+            members=[convert_account(i.subject) for i in r.items],
+            next_cursor=r.cursor,
+        )
+
+    async def get_starter_pack(self, uri: str) -> StarterPackInfo:
+        params = models.AppBskyGraphGetStarterPack.Params(starter_pack=uri)
+        r = await self._call(
+            "get_starter_pack", lambda c: c.app.bsky.graph.get_starter_pack(params)
+        )
+        return convert_starter_pack(r.starter_pack)
+
+    async def find_list_item(self, list_uri: str, did: str) -> str | None:
+        cursor: str | None = None
+        for _ in range(MEMBERSHIP_PAGES):
+            params = models.AppBskyGraphGetListsWithMembership.Params(
+                actor=did, limit=100, cursor=cursor
+            )
+            r = await self._call(
+                "get_lists_with_membership",
+                lambda c, p=params: c.app.bsky.graph.get_lists_with_membership(p),
+            )
+            for entry in r.lists_with_membership:
+                if entry.list.uri == list_uri:
+                    return entry.list_item.uri if entry.list_item else None
+            cursor = r.cursor
+            if not cursor:
+                break
+        return None
+
+    async def create_list(self, name: str, description: str | None, purpose: str) -> str:
+        def send(c: AsyncClient) -> Awaitable[models.AppBskyGraphList.CreateRecordResponse]:
+            if c.me is None:  # pragma: no cover - set by login
+                raise AuthError("not logged in")
+            record = models.AppBskyGraphList.Record(
+                name=name,
+                description=description,
+                purpose=f"app.bsky.graph.defs#{purpose}list",
+                created_at=c.get_current_time_iso(),
+            )
+            return c.app.bsky.graph.list.create(c.me.did, record)
+
+        return (await self._call("create_list", send)).uri
+
+    async def add_to_list(self, list_uri: str, did: str) -> str:
+        def send(c: AsyncClient) -> Awaitable[models.AppBskyGraphListitem.CreateRecordResponse]:
+            if c.me is None:  # pragma: no cover - set by login
+                raise AuthError("not logged in")
+            record = models.AppBskyGraphListitem.Record(
+                list=list_uri, subject=did, created_at=c.get_current_time_iso()
+            )
+            return c.app.bsky.graph.listitem.create(c.me.did, record)
+
+        return (await self._call("add_to_list", send)).uri
+
+    async def remove_from_list(self, item_uri: str) -> None:
+        repo, _, rkey = item_uri.removeprefix("at://").partition("/app.bsky.graph.listitem/")
+        await self._call("remove_from_list", lambda c: c.app.bsky.graph.listitem.delete(repo, rkey))
+
+    async def delete_list(self, uri: str) -> None:
+        repo, _, rkey = uri.removeprefix("at://").partition("/app.bsky.graph.list/")
+        items: list[str] = []
+        cursor: str | None = None
+        while len(items) < MAX_LIST_ITEMS_DELETED:
+            params = models.AppBskyGraphGetList.Params(list=uri, limit=100, cursor=cursor)
+            r = await self._call("get_list", lambda c, p=params: c.app.bsky.graph.get_list(p))
+            items += [i.uri for i in r.items]
+            cursor = r.cursor
+            if not cursor or not r.items:
+                break
+        await self._call("delete_list", lambda c: c.app.bsky.graph.list.delete(repo, rkey))
+        # Like the Bluesky app, also delete the records that put accounts in the list.
+        for start in range(0, len(items), APPLY_WRITES_MAX):
+            writes = [
+                models.ComAtprotoRepoApplyWrites.Delete(
+                    collection="app.bsky.graph.listitem", rkey=rkey_of(item)
+                )
+                for item in items[start : start + APPLY_WRITES_MAX]
+            ]
+            data = models.ComAtprotoRepoApplyWrites.Data(repo=repo, writes=list(writes))
+            try:
+                await self._call(
+                    "delete_list_items", lambda c, d=data: c.com.atproto.repo.apply_writes(d)
+                )
+            except BlueskyError as exc:
+                logger.warning("list item cleanup failed", extra={"error_type": type(exc).__name__})
+
 
 # --- facets -------------------------------------------------------------------------
 
@@ -1229,6 +1364,57 @@ def convert_feed(view: models.AppBskyFeedDefs.GeneratorView) -> FeedInfo:
         description=untrusted(view.description, DESCRIPTION_MAX_LEN),
         creator=convert_author(view.creator),
         like_count=view.like_count,
+    )
+
+
+MEMBERSHIP_PAGES = 10
+"""Pages of your lists (100 each) searched for a member."""
+MAX_LIST_ITEMS_DELETED = 5_000
+APPLY_WRITES_MAX = 200
+
+
+_PURPOSES: dict[str, ListPurpose] = {
+    "curatelist": "curate",
+    "modlist": "mod",
+    "referencelist": "reference",
+}
+
+
+def _purpose(value: object) -> ListPurpose:
+    return _PURPOSES.get(str(value).rsplit("#", 1)[-1], "other")
+
+
+def _name(value: str | None) -> Untrusted:
+    return untrusted(value, TITLE_MAX_LEN) or Untrusted(untrusted="(no name)")
+
+
+def convert_list(view: models.AppBskyGraphDefs.ListView) -> ListInfo:
+    return ListInfo(
+        uri=view.uri,
+        url=record_web_url(view.uri, LIST, view.creator.handle),
+        name=_name(view.name),
+        description=untrusted(view.description, DESCRIPTION_MAX_LEN),
+        purpose=_purpose(view.purpose),
+        creator=convert_author(view.creator),
+        member_count=view.list_item_count,
+    )
+
+
+def convert_starter_pack(view: models.AppBskyGraphDefs.StarterPackView) -> StarterPackInfo:
+    record = view.record
+    name = getattr(record, "name", None)
+    description = getattr(record, "description", None)
+    return StarterPackInfo(
+        uri=view.uri,
+        url=record_web_url(view.uri, STARTER_PACK, view.creator.handle),
+        name=_name(name),
+        description=untrusted(description, DESCRIPTION_MAX_LEN),
+        creator=convert_author(view.creator),
+        list_uri=view.list.uri if view.list else None,
+        members_sample=[convert_account(i.subject) for i in view.list_items_sample or []],
+        feeds=[convert_feed(f) for f in view.feeds or []],
+        joined_this_week=view.joined_week_count,
+        joined_all_time=view.joined_all_time_count,
     )
 
 

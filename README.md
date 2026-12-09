@@ -105,6 +105,13 @@ The tables are generated from the server (`uv run python -m scripts.tool_docs`).
 | `get_bookmarks` | `feeds` | `read_only` | read | List the posts you bookmarked (saved), newest first. |
 | `bookmark_post` | `feeds` | `write` | write | Bookmark (save) a post privately; does nothing if it is already bookmarked. |
 | `unbookmark_post` | `feeds` | `write` | write | Remove a post from your bookmarks; does nothing if it is not bookmarked. |
+| `get_lists` | `lists` | `read_only` | read | List the lists of accounts that someone made (yours by default). |
+| `get_list` | `lists` | `read_only` | read | Read a list of accounts: its name, purpose and members. |
+| `get_starter_pack` | `lists` | `read_only` | read | Read a starter pack: the accounts and feeds it recommends. |
+| `create_list` | `lists` | `write` | write | Create a public list of accounts; does nothing if you have one with this name. |
+| `add_to_list` | `lists` | `write` | write | Add an account to one of your lists; does nothing if it is already there. |
+| `remove_from_list` | `lists` | `full` | destructive | Remove an account from one of your lists; does nothing if it is not there. |
+| `delete_list` | `lists` | `full` | destructive | Delete one of your lists permanently; does nothing if it is already gone. |
 
 | Prompt | Lowest mode | What it does |
 |---|---|---|
