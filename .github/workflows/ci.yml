@@ -65,7 +65,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
-      - run: uv export --all-groups --no-emit-project --format requirements-txt -o requirements.txt
+      - run: uv export --all-groups --all-extras --no-emit-project --format requirements-txt -o requirements.txt
       - run: uvx pip-audit@2.10.1 --strict --require-hashes --disable-pip -r requirements.txt
 
   workflows:

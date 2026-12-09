@@ -30,6 +30,8 @@ from atproto.exceptions import (
     TokenRefreshError,
     UnauthorizedError,
 )
+from opentelemetry import trace
+from opentelemetry.trace import Span, SpanKind, StatusCode
 from pydantic import SecretStr
 
 from bluesky_mcp.models import (
@@ -57,6 +59,7 @@ from bluesky_mcp.refs import post_web_url, profile_web_url
 from bluesky_mcp.untrusted import safe_at_uri, safe_url, untrusted
 
 logger = logging.getLogger(__name__)
+_tracer = trace.get_tracer(__name__)
 
 T = TypeVar("T")
 
@@ -241,6 +244,10 @@ class AtprotoBlueskyClient:
     # -- session --
 
     async def _login(self) -> AsyncClient:
+        with _tracer.start_as_current_span("bluesky login", kind=SpanKind.CLIENT):
+            return await self._do_login()
+
+    async def _do_login(self) -> AsyncClient:
         client = self._factory()
         try:
             profile = await client.login(self._handle, self._password.get_secret_value())
@@ -270,19 +277,45 @@ class AtprotoBlueskyClient:
             return self._client
 
     async def _call(
-        self, op: Callable[[AsyncClient], Awaitable[T]], *, retry_network: bool = True
+        self,
+        name: str,
+        op: Callable[[AsyncClient], Awaitable[T]],
+        *,
+        retry_network: bool = True,
     ) -> T:
         """Run an API call with login, rate-limit waits, retries and error mapping.
+
+        Each call is one OpenTelemetry client span named ``bluesky <name>``. Its
+        attributes say how it went (attempts, rate-limit waits, error type) and
+        never carry arguments or content: post text and handles stay out of traces.
 
         Writes pass ``retry_network=False``: after a network error we cannot tell
         whether Bluesky applied the write, and repeating it could post twice.
         Rate-limit (429) and auth (401) failures are never applied, so those are
         retried for writes too.
         """
+        with _tracer.start_as_current_span(
+            f"bluesky {name}",
+            kind=SpanKind.CLIENT,
+            attributes={"bluesky.operation": name, "bluesky.write": not retry_network},
+            record_exception=False,
+            set_status_on_exception=False,
+        ) as span:
+            try:
+                return await self._attempt(op, span, retry_network=retry_network)
+            except BlueskyError as exc:
+                span.set_attribute("error.type", type(exc).__name__)
+                span.set_status(StatusCode.ERROR)
+                raise
+
+    async def _attempt(
+        self, op: Callable[[AsyncClient], Awaitable[T]], span: Span, *, retry_network: bool
+    ) -> T:
         client = await self._session()
         attempt = 0
         relogged = False
         while True:
+            span.set_attribute("bluesky.attempts", attempt + 1)
             try:
                 return await op(client)
             except RateLimitExceededError as exc:
@@ -293,6 +326,7 @@ class AtprotoBlueskyClient:
                         f"Bluesky rate limit reached.{when}", exc.reset_at
                     ) from None
                 logger.info("rate limited, waiting", extra={"seconds": round(wait, 1)})
+                span.add_event("rate_limited", {"bluesky.wait_seconds": round(wait, 1)})
                 await self._sleep(wait)
             except (NetworkError, InvokeTimeoutError):
                 if not retry_network or attempt >= self._retries:
@@ -344,7 +378,7 @@ class AtprotoBlueskyClient:
         return self._me
 
     async def resolve_handle(self, handle: str) -> str:
-        response = await self._call(lambda c: c.resolve_handle(handle))
+        response = await self._call("resolve_handle", lambda c: c.resolve_handle(handle))
         return response.did
 
     async def list_notifications(
@@ -353,14 +387,18 @@ class AtprotoBlueskyClient:
         params = models.AppBskyNotificationListNotifications.Params(
             limit=limit, cursor=cursor, reasons=reasons
         )
-        response = await self._call(lambda c: c.app.bsky.notification.list_notifications(params))
+        response = await self._call(
+            "list_notifications", lambda c: c.app.bsky.notification.list_notifications(params)
+        )
         return NotificationsResult(
             items=[convert_notification(n) for n in response.notifications],
             next_cursor=response.cursor,
         )
 
     async def get_timeline(self, *, limit: int, cursor: str | None) -> PostsResult:
-        response = await self._call(lambda c: c.get_timeline(limit=limit, cursor=cursor))
+        response = await self._call(
+            "get_timeline", lambda c: c.get_timeline(limit=limit, cursor=cursor)
+        )
         return PostsResult(
             items=[convert_feed_item(item) for item in response.feed], next_cursor=response.cursor
         )
@@ -389,7 +427,7 @@ class AtprotoBlueskyClient:
             limit=limit,
             cursor=cursor,
         )
-        response = await self._call(lambda c: c.app.bsky.feed.search_posts(params))
+        response = await self._call("search_posts", lambda c: c.app.bsky.feed.search_posts(params))
         return SearchResult(
             items=[convert_post(p) for p in response.posts],
             next_cursor=response.cursor,
@@ -398,12 +436,13 @@ class AtprotoBlueskyClient:
 
     async def get_thread(self, uri: str, *, depth: int, parent_height: int) -> ThreadResult:
         response = await self._call(
-            lambda c: c.get_post_thread(uri, depth=depth, parent_height=parent_height)
+            "get_post_thread",
+            lambda c: c.get_post_thread(uri, depth=depth, parent_height=parent_height),
         )
         return convert_thread(response.thread)
 
     async def get_profile(self, actor: str) -> Profile:
-        profile = await self._call(lambda c: c.get_profile(actor))
+        profile = await self._call("get_profile", lambda c: c.get_profile(actor))
         return convert_profile(profile)
 
     async def get_author_feed(
@@ -411,7 +450,8 @@ class AtprotoBlueskyClient:
     ) -> PostsResult:
         feed_filter = "posts_with_replies" if include_replies else "posts_no_replies"
         response = await self._call(
-            lambda c: c.get_author_feed(actor, filter=feed_filter, limit=limit, cursor=cursor)
+            "get_author_feed",
+            lambda c: c.get_author_feed(actor, filter=feed_filter, limit=limit, cursor=cursor),
         )
         return PostsResult(
             items=[convert_feed_item(item) for item in response.feed], next_cursor=response.cursor
@@ -420,7 +460,7 @@ class AtprotoBlueskyClient:
     # -- writing --
 
     async def get_post_info(self, uri: str) -> PostInfo:
-        response = await self._call(lambda c: c.get_posts([uri]))
+        response = await self._call("get_posts", lambda c: c.get_posts([uri]))
         if not response.posts:
             raise NotFoundError(
                 "Post not found: it may have been deleted, or it was published a few "
@@ -438,7 +478,7 @@ class AtprotoBlueskyClient:
         repo, _, rkey = uri.removeprefix("at://").partition("/app.bsky.feed.post/")
         if repo != me.did or not rkey:
             raise NotFoundError("Not one of your posts.")
-        response = await self._call(lambda c: c.get_post(rkey, profile_identify=me.did))
+        response = await self._call("get_post", lambda c: c.get_post(rkey, profile_identify=me.did))
         value = response.value
         return PostInfo(
             uri=response.uri,
@@ -450,7 +490,7 @@ class AtprotoBlueskyClient:
         )
 
     async def get_actor_info(self, actor: str) -> ActorInfo:
-        p = await self._call(lambda c: c.get_profile(actor))
+        p = await self._call("get_profile", lambda c: c.get_profile(actor))
         return ActorInfo(
             did=p.did, handle=p.handle, my_follow_uri=p.viewer.following if p.viewer else None
         )
@@ -472,6 +512,7 @@ class AtprotoBlueskyClient:
         embed = models.AppBskyEmbedRecord.Main(record=_strong_ref(quote)) if quote else None
         facets = [_atproto_facet(f) for f in post.facets] or None
         response = await self._call(
+            "send_post",
             lambda c: c.send_post(
                 post.text, reply_to=reply_to, embed=embed, langs=langs, facets=facets
             ),
@@ -480,21 +521,23 @@ class AtprotoBlueskyClient:
         return StrongRef(uri=response.uri, cid=response.cid)
 
     async def like(self, post: StrongRef) -> str:
-        response = await self._call(lambda c: c.like(post.uri, post.cid), retry_network=False)
+        response = await self._call(
+            "like", lambda c: c.like(post.uri, post.cid), retry_network=False
+        )
         return response.uri
 
     async def unlike(self, like_uri: str) -> None:
-        await self._call(lambda c: c.unlike(like_uri))
+        await self._call("unlike", lambda c: c.unlike(like_uri))
 
     async def follow(self, did: str) -> str:
-        response = await self._call(lambda c: c.follow(did), retry_network=False)
+        response = await self._call("follow", lambda c: c.follow(did), retry_network=False)
         return response.uri
 
     async def unfollow(self, follow_uri: str) -> None:
-        await self._call(lambda c: c.unfollow(follow_uri))
+        await self._call("unfollow", lambda c: c.unfollow(follow_uri))
 
     async def delete_post(self, uri: str) -> None:
-        await self._call(lambda c: c.delete_post(uri))
+        await self._call("delete_post", lambda c: c.delete_post(uri))
 
 
 # --- facets -------------------------------------------------------------------------

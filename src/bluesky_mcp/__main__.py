@@ -11,6 +11,7 @@ from bluesky_mcp import __version__
 from bluesky_mcp.config import ConfigError, load_settings
 from bluesky_mcp.log import configure_logging
 from bluesky_mcp.server import build_server
+from bluesky_mcp.telemetry import configure_tracing
 
 EXIT_CONFIG_ERROR = 2
 
@@ -27,6 +28,7 @@ def main() -> None:
         sys.exit(EXIT_CONFIG_ERROR)
 
     configure_logging(settings.log_level, secrets=[settings.app_password.get_secret_value()])
+    stop_tracing = configure_tracing(os.environ)
     try:
         server = build_server(settings)
     except ConfigError as exc:
@@ -36,8 +38,11 @@ def main() -> None:
         "starting",
         extra={"version": __version__, "mode": settings.mode.value, "transport": "stdio"},
     )
-    with contextlib.suppress(KeyboardInterrupt):
-        server.run("stdio")
+    try:
+        with contextlib.suppress(KeyboardInterrupt):
+            server.run("stdio")
+    finally:
+        stop_tracing()  # flush spans still buffered
     logger.info("stopped")
 
 

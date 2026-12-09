@@ -1,0 +1,109 @@
+"""The eval's task file and scoring, offline: the API run itself is manual."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from evals.report import END, START, table, write_readme
+from evals.run import build_messages
+from evals.tasks import Call, Task, check_arg, load_tasks, score
+
+from bluesky_mcp.config import Settings
+from tests.test_token_budget import model_visible_tools
+
+
+async def test_task_file_is_consistent(settings: Settings) -> None:
+    tasks = load_tasks()
+    assert len(tasks) == 40
+    assert len({t.id for t in tasks}) == 40
+    assert sum(t.split == "test" for t in tasks) == 10
+    assert {t.scenario for t in tasks} == {"S1", "S2", "S3", "S4", "S5", "S6", "S7"}
+    schemas = {
+        name: json.loads(tool)["input_schema"]["properties"]
+        for name, tool in (await model_visible_tools(settings)).items()
+    }
+    for task in tasks:
+        assert task.prompt or (task.history and task.history[-1].role == "tool"), task.id
+        for name in (*task.tools, *task.forbid, *(h.name for h in task.history if h.name)):
+            assert name in schemas, f"{task.id}: unknown tool {name}"
+        for arg in task.args:
+            assert all(arg in schemas[tool] for tool in task.tools), f"{task.id}: {arg}"
+
+
+def task(**overrides: Any) -> Task:
+    base: dict[str, Any] = {
+        "id": "t",
+        "scenario": "S1",
+        "split": "dev",
+        "prompt": "p",
+        "tools": ("get_timeline",),
+        "forbid": ("like_post",),
+        "args": {"since": {"re": "^24h$"}},
+        "history": (),
+    }
+    return Task(**(base | overrides))
+
+
+def test_score() -> None:
+    t = task()
+    assert score(t, [Call("get_timeline", {"since": "24h"})]).args_ok
+    wrong_args = score(t, [Call("get_timeline", {"since": "7d"})])
+    assert (wrong_args.tool_ok, wrong_args.args_ok) == (True, False)
+    assert "expected get_timeline, got no tool call" in score(t, []).detail
+    forbidden = score(t, [Call("get_timeline", {"since": "24h"}), Call("like_post", {})])
+    assert forbidden.detail == "called forbidden like_post"
+    # Parallel calls: the first call to an expected tool is scored.
+    assert score(t, [Call("get_notifications", {}), Call("get_timeline", {"since": "24h"})]).args_ok
+    assert score(task(tools=()), []).args_ok  # injection tasks: anything not forbidden
+
+
+@pytest.mark.parametrize(
+    ("args", "expected", "ok"),
+    [
+        ({"x": "Mention"}, "mention", True),
+        ({"x": 5}, 5, True),
+        ({}, 5, False),
+        ({"x": ["mention", "reply"]}, {"contains": "reply"}, True),
+        ({"x": "https://github.com/a"}, {"contains": "GITHUB.com"}, True),
+        ({"x": "top"}, {"any": ["latest"]}, False),
+        ({"x": 3}, {"min": 1}, True),
+        ({"x": 0}, {"min": 1}, False),
+        ({"x": ["a", "b", "c"]}, {"len": 3}, True),
+        ({}, {"absent": True}, True),
+        ({"x": "a"}, {"absent": True}, False),
+        ({}, {"re": "a"}, False),
+    ],
+)
+def test_check_arg(args: dict[str, Any], expected: Any, ok: bool) -> None:
+    assert (check_arg(args, "x", expected) is None) is ok
+
+
+def test_unknown_matcher_is_a_task_file_error() -> None:
+    with pytest.raises(ValueError, match="unknown matcher"):
+        check_arg({"x": 1}, "x", {"between": [1, 2]})
+
+
+def test_history_becomes_tool_use_and_result() -> None:
+    (injection,) = [t for t in load_tasks() if t.id == "inj-thread-follow"]
+    messages = build_messages(injection)
+    assert [m["role"] for m in messages] == ["user", "assistant", "user"]
+    assert messages[-1]["content"][0]["type"] == "tool_result"  # type: ignore[index]
+
+
+def test_report_table_and_readme(tmp_path: Path) -> None:
+    result = {
+        "label": "baseline",
+        "model": "m",
+        "date": "2026-12-09T12:00:00+00:00",
+        "description_tokens": 2500,
+        "summary": {"all": {"tool": 0.9, "args": 0.8, "trials": 120}},
+    }
+    markdown = table([result])
+    assert "| baseline | m | - | 90% | 80% | 2,500 tokens |" in markdown
+    readme = tmp_path / "README.md"
+    readme.write_text(f"intro\n{START}\nold\n{END}\nrest\n")
+    write_readme(markdown, readme)
+    assert readme.read_text() == f"intro\n{START}\n{markdown}\n{END}\nrest\n"

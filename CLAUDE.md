@@ -13,6 +13,7 @@ uv run pyright                            # strict mode
 uv run coverage run -m pytest && uv run coverage combine && uv run coverage report   # >= 85%
 uv run pytest --run-live                  # also run live tests (needs a test account in env)
 uv run --env-file .env bluesky-mcp        # run the server over stdio
+uv run --env-file .env python -m evals.run --label NAME   # tool-selection eval (Claude API, costs money)
 npx @modelcontextprotocol/inspector uv run --env-file .env bluesky-mcp
 ```
 
@@ -74,4 +75,5 @@ npx @modelcontextprotocol/inspector uv run --env-file .env bluesky-mcp
 - Unit tests make no network calls. Live tests run only with `--run-live`.
 - Write tools never trust the AppView index for the user's own posts right after a write: it lags a few seconds. Read own records from the repository (`get_own_post`).
 - Elicitation resolvers run before the tool body and may run again on each round; keep them side-effect free and let the tool body re-check everything.
+- Tool names, descriptions and parameter docs are tuned with the eval (`evals/`). Change them only with a before/after eval run; never tune them to the held-out (`split = "test"`) tasks.
 - Before adding a dependency, ask the maintainer.

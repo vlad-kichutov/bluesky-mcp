@@ -1,0 +1,45 @@
+name: Eval
+
+# Tool-selection eval against the Claude API (evals/README.md). It costs money,
+# so it runs only by hand or once a week, never on pull requests.
+
+on:
+  workflow_dispatch:
+    inputs:
+      trials:
+        description: Trials per task
+        default: "3"
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval
+  cancel-in-progress: false
+
+env:
+  UV_LOCKED: "1"
+
+jobs:
+  eval:
+    name: Tool-selection eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: eval # holds the ANTHROPIC_API_KEY secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: uv sync
+      - name: Run eval
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TRIALS: ${{ inputs.trials || '3' }}
+        run: uv run python -m evals.run --label "ci-$(date -u +%Y-%m-%d)" --trials "$TRIALS"
+      - name: Summary
+        run: uv run python -m evals.report >> "$GITHUB_STEP_SUMMARY"

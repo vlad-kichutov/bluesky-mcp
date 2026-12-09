@@ -52,6 +52,13 @@ How writes are kept safe (details in [SECURITY.md](SECURITY.md)):
 - **Audit log.** Every write attempt is logged; set `BLUESKY_AUDIT_LOG` to also keep a
   JSONL file (mode 0600, no post text).
 
+### Prompts
+
+| Prompt | Mode | What it does |
+|---|---|---|
+| `daily_digest(since="24h")` | all | Summarizes notifications and the timeline for a period. |
+| `reply_to_mentions(since="24h")` | write, full | Finds unanswered mentions, drafts replies and publishes the ones you approve, one preview at a time. |
+
 Every tool returns compact text for the model plus `structuredContent` with an output schema.
 Third-party text (posts, names, bios, alt text, link cards) is cleaned of invisible characters
 and wrapped as untrusted: `<untrusted>…</untrusted>` in text, `{"untrusted": "…"}` in JSON.
@@ -69,6 +76,46 @@ All configuration comes from environment variables. Secrets are never tool argum
 | `BLUESKY_REQUIRE_CONFIRMATION` | no | `false` | Ask the user before every write; refuse writes if the client cannot ask (no elicitation support). |
 | `BLUESKY_AUDIT_LOG` | no | | Path to a JSONL audit log of write attempts. Unset: audit entries go to the stderr log only. |
 | `BLUESKY_LOG_LEVEL` | no | `INFO` | Logs are JSON lines on stderr. |
+
+## Tool-selection eval
+
+40 tasks check that Claude picks the right tool with the right arguments; 10 of
+them are held out and never used to tune descriptions. Method and how to run it:
+[evals/README.md](evals/README.md).
+
+Results from 2026-12-09. Tool choice was already at 100% with the first
+descriptions, so the "after" run targeted cost: publishing compact input schemas
+(no auto-generated titles or `anyOf: [..., null]` wrappers) cut the tokens every
+request pays by 20% with the same accuracy. The only argument miss: asked for the
+"top 10 posts", models fetch 20-50 to rank them instead of passing `limit=10`.
+
+<!-- eval:start -->
+| Run | Model | Tool choice (held-out) | Tool choice (all) | Arguments (all) | Tool definitions |
+|---|---|---|---|---|---|
+| baseline | claude-sonnet-5-5 | 100% | 100% | 98% | 4,391 tokens |
+| baseline | claude-haiku-5-5 | 100% | 100% | 98% | 4,391 tokens |
+| compact-schemas | claude-sonnet-5-5 | 100% | 100% | 98% | 3,529 tokens |
+| compact-schemas | claude-haiku-5-5 | 100% | 100% | 98% | 3,529 tokens |
+
+120 trials per run (40 tasks x 3); held-out = 10 tasks never used to tune descriptions. Arguments counts a trial only if the tool is also right.
+<!-- eval:end -->
+
+## Tracing (optional)
+
+Install the `otel` extra and point the standard OpenTelemetry variables at an
+OTLP/HTTP collector:
+
+```bash
+uvx 'bluesky-mcp[otel]'   # with OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+```
+
+Every MCP request becomes a span (with OTel GenAI attributes such as
+`gen_ai.tool.name`), and every Bluesky API call a child span with its attempts,
+rate-limit waits and error type. Spans never contain post text, handles or
+secrets. `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` work as usual;
+`OTEL_SDK_DISABLED=true` turns tracing off. For a quick local look,
+[otel-tui](https://github.com/ymtdzzz/otel-tui) (`brew install otel-tui`)
+listens on port 4318.
 
 ## Development
 

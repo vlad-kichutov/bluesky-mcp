@@ -21,6 +21,7 @@ classifiers = [
 dependencies = [
     "atproto==0.0.75",
     "mcp~=2.3",
+    "opentelemetry-api>=1.28",
     "pydantic>=2.11,<3",
     "regex>=2024.11.6",
 ]
@@ -33,14 +34,29 @@ Issues = "https://github.com/vlad-kichutov/bluesky-mcp/issues"
 [project.scripts]
 bluesky-mcp = "bluesky_mcp.__main__:main"
 
+[project.optional-dependencies]
+otel = [
+    "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+    "opentelemetry-sdk>=1.46.1",
+]
+
 [dependency-groups]
 dev = [
     "coverage[toml]>=7.10",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+    "opentelemetry-sdk>=1.46.1",
     "pyright>=1.1.400",
     "pytest>=8.4",
     "pytest-asyncio>=1.1",
     "ruff>=0.13",
 ]
+eval = [
+    "anthropic>=2.18.0",
+]
+
+[tool.uv]
+# The eval needs the Anthropic SDK; it is a development tool, never a runtime dependency.
+default-groups = ["dev", "eval"]
 
 [build-system]
 requires = ["hatchling>=1.27"]
@@ -54,7 +70,7 @@ packages = ["src/bluesky_mcp"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-src = ["src", "tests"]
+src = ["src", "tests", "evals"]
 
 [tool.ruff.lint]
 select = [
@@ -69,12 +85,13 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"evals/**" = ["T201", "ANN401"]  # a CLI; task files hold arbitrary JSON values
 "tests/**" = ["S101", "S105", "S603", "ANN", "PLR2004", "TRY301", "PT018"]
 
 # --- pyright ------------------------------------------------------------
 
 [tool.pyright]
-include = ["src", "tests"]
+include = ["src", "tests", "evals"]
 pythonVersion = "3.11"
 typeCheckingMode = "strict"
 reportMissingTypeStubs = "error"

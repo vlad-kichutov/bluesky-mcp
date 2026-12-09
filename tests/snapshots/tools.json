@@ -8,73 +8,43 @@
     "inputSchema": {
       "properties": {
         "cursor": {
-          "anyOf": [
-            {
-              "maxLength": 2000,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "Opaque cursor from a previous next_cursor.",
-          "title": "Cursor"
+          "maxLength": 2000,
+          "type": "string"
         },
         "limit": {
           "default": 20,
           "description": "Max items to return (1-50).",
           "maximum": 50,
           "minimum": 1,
-          "title": "Limit",
           "type": "integer"
         },
         "since": {
-          "anyOf": [
-            {
-              "maxLength": 64,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "ISO 8601 time or relative period such as 30m, 24h, 7d, 2w.",
-          "title": "Since"
+          "maxLength": 64,
+          "type": "string"
         },
         "types": {
-          "anyOf": [
-            {
-              "items": {
-                "enum": [
-                  "mention",
-                  "reply",
-                  "quote",
-                  "follow",
-                  "like",
-                  "repost"
-                ],
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "Only these types; default all.",
-          "title": "Types"
+          "items": {
+            "enum": [
+              "mention",
+              "reply",
+              "quote",
+              "follow",
+              "like",
+              "repost"
+            ],
+            "type": "string"
+          },
+          "type": "array"
         },
         "unread_only": {
           "default": false,
           "description": "Only unread notifications.",
-          "title": "Unread Only",
           "type": "boolean"
         }
       },
-      "title": "get_notificationsArguments",
       "type": "object"
     },
     "name": "get_notifications",
@@ -249,18 +219,15 @@
           "description": "Max items to return (1-50).",
           "maximum": 50,
           "minimum": 1,
-          "title": "Limit",
           "type": "integer"
         },
         "since": {
           "default": "24h",
           "description": "ISO 8601 time or relative period (30m, 24h, 7d).",
           "maxLength": 64,
-          "title": "Since",
           "type": "string"
         }
       },
-      "title": "find_unanswered_mentionsArguments",
       "type": "object"
     },
     "name": "find_unanswered_mentions",
@@ -432,40 +399,21 @@
     "inputSchema": {
       "properties": {
         "cursor": {
-          "anyOf": [
-            {
-              "maxLength": 2000,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "Opaque cursor from a previous next_cursor.",
-          "title": "Cursor"
+          "maxLength": 2000,
+          "type": "string"
         },
         "limit": {
           "default": 20,
           "description": "Max items to return (1-50).",
           "maximum": 50,
           "minimum": 1,
-          "title": "Limit",
           "type": "integer"
         },
         "since": {
-          "anyOf": [
-            {
-              "maxLength": 64,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "ISO 8601 time or relative period such as 30m, 24h, 7d, 2w.",
-          "title": "Since"
+          "maxLength": 64,
+          "type": "string"
         },
         "verbosity": {
           "default": "compact",
@@ -474,11 +422,9 @@
             "compact",
             "full"
           ],
-          "title": "Verbosity",
           "type": "string"
         }
       },
-      "title": "get_timelineArguments",
       "type": "object"
     },
     "name": "get_timeline",
@@ -932,89 +878,42 @@
     "inputSchema": {
       "properties": {
         "author": {
-          "anyOf": [
-            {
-              "maxLength": 2048,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "Only posts by this account.",
-          "title": "Author"
+          "maxLength": 2048,
+          "type": "string"
         },
         "cursor": {
-          "anyOf": [
-            {
-              "maxLength": 2000,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "Opaque cursor from a previous next_cursor.",
-          "title": "Cursor"
+          "maxLength": 2000,
+          "type": "string"
         },
         "domain": {
-          "anyOf": [
-            {
-              "pattern": "^[a-zA-Z0-9.-]{1,253}$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "Only posts linking to this domain, e.g. github.com.",
-          "title": "Domain"
+          "pattern": "^[a-zA-Z0-9.-]{1,253}$",
+          "type": "string"
         },
         "lang": {
-          "anyOf": [
-            {
-              "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "Language, e.g. en.",
-          "title": "Lang"
+          "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*$",
+          "type": "string"
         },
         "limit": {
           "default": 20,
           "description": "Max items to return (1-50).",
           "maximum": 50,
           "minimum": 1,
-          "title": "Limit",
           "type": "integer"
         },
         "query": {
           "description": "Search query; supports \"exact phrase\", from:handle, #tag.",
           "maxLength": 500,
           "minLength": 1,
-          "title": "Query",
           "type": "string"
         },
         "since": {
-          "anyOf": [
-            {
-              "maxLength": 64,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "ISO 8601 time or relative period such as 30m, 24h, 7d, 2w.",
-          "title": "Since"
+          "maxLength": 64,
+          "type": "string"
         },
         "sort": {
           "default": "latest",
@@ -1023,22 +922,12 @@
             "latest",
             "top"
           ],
-          "title": "Sort",
           "type": "string"
         },
         "until": {
-          "anyOf": [
-            {
-              "maxLength": 64,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "ISO 8601 time or relative period such as 30m, 24h, 7d, 2w.",
-          "title": "Until"
+          "maxLength": 64,
+          "type": "string"
         },
         "verbosity": {
           "default": "compact",
@@ -1047,14 +936,12 @@
             "compact",
             "full"
           ],
-          "title": "Verbosity",
           "type": "string"
         }
       },
       "required": [
         "query"
       ],
-      "title": "search_postsArguments",
       "type": "object"
     },
     "name": "search_posts",
@@ -1525,14 +1412,12 @@
           "description": "Levels of replies to include (0-10).",
           "maximum": 10,
           "minimum": 0,
-          "title": "Depth",
           "type": "integer"
         },
         "post": {
           "description": "bsky.app post URL or AT-URI.",
           "maxLength": 2048,
           "minLength": 1,
-          "title": "Post",
           "type": "string"
         },
         "verbosity": {
@@ -1542,14 +1427,12 @@
             "compact",
             "full"
           ],
-          "title": "Verbosity",
           "type": "string"
         }
       },
       "required": [
         "post"
       ],
-      "title": "get_threadArguments",
       "type": "object"
     },
     "name": "get_thread",
@@ -2026,7 +1909,6 @@
           "description": "Handle (alice.bsky.social), DID or bsky.app profile URL.",
           "maxLength": 2048,
           "minLength": 1,
-          "title": "Actor",
           "type": "string"
         },
         "include_posts": {
@@ -2034,7 +1916,6 @@
           "description": "Recent posts to include (0-20).",
           "maximum": 20,
           "minimum": 0,
-          "title": "Include Posts",
           "type": "integer"
         },
         "verbosity": {
@@ -2044,14 +1925,12 @@
             "compact",
             "full"
           ],
-          "title": "Verbosity",
           "type": "string"
         }
       },
       "required": [
         "actor"
       ],
-      "title": "get_profileArguments",
       "type": "object"
     },
     "name": "get_profile",
@@ -2618,85 +2497,39 @@
     "inputSchema": {
       "properties": {
         "langs": {
-          "anyOf": [
-            {
-              "items": {
-                "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*$",
-                "type": "string"
-              },
-              "maxItems": 3,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "Post languages, e.g. [\"en\"].",
-          "title": "Langs"
+          "items": {
+            "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*$",
+            "type": "string"
+          },
+          "maxItems": 3,
+          "type": "array"
         },
         "parts": {
-          "anyOf": [
-            {
-              "items": {
-                "maxLength": 20000,
-                "type": "string"
-              },
-              "maxItems": 20,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "Thread posts in order, instead of text, to control the split.",
-          "title": "Parts"
+          "items": {
+            "maxLength": 20000,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "type": "array"
         },
         "quote": {
-          "anyOf": [
-            {
-              "maxLength": 2048,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "Post to quote: bsky.app URL or AT-URI.",
-          "title": "Quote"
+          "maxLength": 2048,
+          "type": "string"
         },
         "reply_to": {
-          "anyOf": [
-            {
-              "maxLength": 2048,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "Post to reply to: bsky.app URL or AT-URI.",
-          "title": "Reply To"
+          "maxLength": 2048,
+          "type": "string"
         },
         "text": {
-          "anyOf": [
-            {
-              "maxLength": 20000,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
           "description": "Post text; longer than 300 characters is split into a thread.",
-          "title": "Text"
+          "maxLength": 20000,
+          "type": "string"
         }
       },
-      "title": "prepare_postArguments",
       "type": "object"
     },
     "name": "prepare_post",
@@ -2875,14 +2708,12 @@
         "preview_id": {
           "description": "preview_id returned by prepare_post, after the user approved it.",
           "pattern": "^[0-9a-f]{64}$",
-          "title": "Preview Id",
           "type": "string"
         }
       },
       "required": [
         "preview_id"
       ],
-      "title": "publish_postArguments",
       "type": "object"
     },
     "name": "publish_post",
@@ -2948,14 +2779,12 @@
           "description": "bsky.app post URL or AT-URI.",
           "maxLength": 2048,
           "minLength": 1,
-          "title": "Post",
           "type": "string"
         }
       },
       "required": [
         "post"
       ],
-      "title": "like_postArguments",
       "type": "object"
     },
     "name": "like_post",
@@ -3042,14 +2871,12 @@
           "description": "Handle (alice.bsky.social), DID or bsky.app profile URL.",
           "maxLength": 2048,
           "minLength": 1,
-          "title": "Actor",
           "type": "string"
         }
       },
       "required": [
         "actor"
       ],
-      "title": "follow_userArguments",
       "type": "object"
     },
     "name": "follow_user",
@@ -3136,14 +2963,12 @@
           "description": "bsky.app post URL or AT-URI.",
           "maxLength": 2048,
           "minLength": 1,
-          "title": "Post",
           "type": "string"
         }
       },
       "required": [
         "post"
       ],
-      "title": "unlike_postArguments",
       "type": "object"
     },
     "name": "unlike_post",
@@ -3230,14 +3055,12 @@
           "description": "Handle (alice.bsky.social), DID or bsky.app profile URL.",
           "maxLength": 2048,
           "minLength": 1,
-          "title": "Actor",
           "type": "string"
         }
       },
       "required": [
         "actor"
       ],
-      "title": "unfollow_userArguments",
       "type": "object"
     },
     "name": "unfollow_user",
@@ -3324,14 +3147,12 @@
           "description": "bsky.app post URL or AT-URI.",
           "maxLength": 2048,
           "minLength": 1,
-          "title": "Post",
           "type": "string"
         }
       },
       "required": [
         "post"
       ],
-      "title": "delete_postArguments",
       "type": "object"
     },
     "name": "delete_post",

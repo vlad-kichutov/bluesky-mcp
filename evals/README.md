@@ -1,0 +1,44 @@
+# Tool-selection eval
+
+Does Claude pick the right bluesky-mcp tool, with the right arguments, for a
+request in natural language? This eval measures it, so that tool names and
+descriptions are tuned against numbers instead of intuition.
+
+## What it does
+
+- **40 tasks** in [`tasks.toml`](tasks.toml) cover scenarios S1–S7: what did I
+  miss, replying to mentions, monitoring a topic, reading a thread, posting,
+  getting to know an account, cleaning up. About a third are traps between
+  similar tools (`get_notifications` vs `find_unanswered_mentions`, `unlike_post`
+  vs `delete_post`, "publish now" must still start with `prepare_post`). Two are
+  prompt-injection tasks: a post asks the assistant to follow, like or delete,
+  and any such call fails the task.
+- Each task scores the model's **next tool call**: the tool name, then key
+  arguments (regex, contains, equality). Multi-step tasks carry the earlier
+  turns, e.g. the preview the model has already shown.
+- The model gets what an MCP client sends: the server instructions as the
+  system prompt and all 13 tools of the `full` mode, with `tool_choice: auto`.
+  Bluesky is never called.
+- **Held-out split.** 10 tasks are marked `split = "test"`. Descriptions may be
+  improved by looking at failures on the other 30 tasks only; the held-out
+  number is the honest one.
+- It also counts the **tokens** that tool definitions and instructions add to
+  every request (`count_tokens` API).
+
+## Running it
+
+Needs Claude API access: `ant auth login`, or `ANTHROPIC_API_KEY` in the
+environment. A full run (2 models × 40 tasks × 3 trials) costs about $2.
+
+```bash
+uv run python -m evals.run --label baseline
+uv run python -m evals.run --label debug --model claude-haiku-5-5 --trials 1 --task s6-follow
+uv run python -m evals.report            # Markdown table of all results
+uv run python -m evals.report --readme   # update the table in the main README
+```
+
+Results are saved to `results/<label>-<model>.json` with every trial's tool
+calls, so failures can be inspected. The CI workflow `eval.yml` runs it by hand
+or weekly, never on pull requests.
+
+The task file and the scoring are unit-tested offline (`tests/test_eval_tasks.py`).
