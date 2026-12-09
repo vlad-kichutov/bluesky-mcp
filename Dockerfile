@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1
 # bluesky-mcp over stdio:
 #   docker run -i --rm -e BLUESKY_HANDLE -e BLUESKY_APP_PASSWORD ghcr.io/vlad-kichutov/bluesky-mcp
-# Base images are pinned by tag; Dependabot keeps them current.
+# Base images are pinned by digest (the tag is for reading); Dependabot updates both.
 
-FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
 # --- build: resolve the locked dependencies into a virtualenv ------------------------
-FROM python:3.13-slim-bookworm AS build
+FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS build
 COPY --from=uv /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -20,7 +20,7 @@ COPY src ./src
 RUN uv sync --locked --no-default-groups --extra otel --no-editable
 
 # --- runtime: the virtualenv only, no uv, no build files, not root -------------------
-FROM python:3.13-slim-bookworm
+FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tini \
     && rm -rf /var/lib/apt/lists/* \

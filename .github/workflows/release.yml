@@ -27,8 +27,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - run: python3 scripts/check_release.py "$GITHUB_REF_NAME"
+      - name: Tagged commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
   build:
     name: Build and smoke-test the wheel
@@ -42,7 +45,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
-      - run: uv build
+      - run: uv build --build-constraints build-constraints.txt --require-hashes
       - name: Smoke-test the wheel in a clean environment
         run: |
           uv venv --python 3.11 /tmp/smoke
@@ -93,8 +96,10 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           awk -v v="## [$version]" 'index($0, v) == 1 {f = 1; next} /^## \[/ {f = 0} f' \
             CHANGELOG.md > notes.md
+          prerelease=()
+          case "$version" in *a* | *b* | *rc*) prerelease=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" \
-            --notes-file notes.md --verify-tag
+            --notes-file notes.md --verify-tag "${prerelease[@]}"
 
   docker:
     name: Docker image on GHCR
@@ -125,7 +130,11 @@ jobs:
           password: ${{ github.token }}
       - name: Set the image tags
         id: tags
-        run: echo "tags=$IMAGE:${GITHUB_REF_NAME#v},$IMAGE:latest" >> "$GITHUB_OUTPUT"
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          tags="$IMAGE:$version"
+          case "$version" in *a* | *b* | *rc*) ;; *) tags="$tags,$IMAGE:latest" ;; esac
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .

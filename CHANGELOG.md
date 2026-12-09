@@ -22,7 +22,8 @@ First release.
 - Write safety on the server: confirmation through MCP elicitation, an hourly write
   budget, a JSONL audit log without post text, app-password-only login.
 - Prompts `daily_digest` and `reply_to_mentions`.
-- Tool-selection eval (40 tasks, 10 held out) and a token budget test for tool definitions.
+- Tool-selection eval (40 tasks, 10 held out), a live prompt-injection test with a
+  real model, and a token budget test for tool definitions.
 - Optional OpenTelemetry tracing (`bluesky-mcp[otel]`).
 - PyPI package, Docker image on GHCR (amd64, arm64) and an MCP Registry entry.
 

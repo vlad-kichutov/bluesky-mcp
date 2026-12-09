@@ -56,7 +56,15 @@ from bluesky_mcp.models import (
     ThreadResult,
 )
 from bluesky_mcp.refs import post_web_url, profile_web_url
-from bluesky_mcp.untrusted import safe_at_uri, safe_url, untrusted
+from bluesky_mcp.untrusted import (
+    ALT_MAX_LEN,
+    DESCRIPTION_MAX_LEN,
+    TITLE_MAX_LEN,
+    safe_at_uri,
+    safe_langs,
+    safe_url,
+    untrusted,
+)
 
 logger = logging.getLogger(__name__)
 _tracer = trace.get_tracer(__name__)
@@ -254,6 +262,10 @@ class AtprotoBlueskyClient:
         except AtProtocolError as exc:
             await _close_quietly(client)
             raise _login_error(exc) from None
+        except Exception as exc:  # noqa: BLE001 - mapped, never shown raw
+            await _close_quietly(client)
+            logger.warning("bluesky login failed", extra={"error_type": type(exc).__name__})
+            raise _unreachable(write=False) from None
         if profile is None:  # pragma: no cover - login always fetches the profile here
             await _close_quietly(client)
             raise AuthError("Bluesky login returned no profile.")
@@ -302,7 +314,16 @@ class AtprotoBlueskyClient:
             set_status_on_exception=False,
         ) as span:
             try:
-                return await self._attempt(op, span, retry_network=retry_network)
+                try:
+                    return await self._attempt(op, span, retry_network=retry_network)
+                except BlueskyError:
+                    raise
+                except Exception as exc:  # noqa: BLE001 - mapped, never shown raw
+                    # atproto passes some transport errors through unwrapped (a broken
+                    # connection, too many redirects). Not retried: a write may have landed.
+                    error_type = type(exc).__name__
+                    logger.warning("bluesky transport error", extra={"error_type": error_type})
+                    raise _unreachable(write=not retry_network) from None
             except BlueskyError as exc:
                 span.set_attribute("error.type", type(exc).__name__)
                 span.set_status(StatusCode.ERROR)
@@ -511,13 +532,23 @@ class AtprotoBlueskyClient:
             )
         embed = models.AppBskyEmbedRecord.Main(record=_strong_ref(quote)) if quote else None
         facets = [_atproto_facet(f) for f in post.facets] or None
-        response = await self._call(
-            "send_post",
-            lambda c: c.send_post(
-                post.text, reply_to=reply_to, embed=embed, langs=langs, facets=facets
-            ),
-            retry_network=False,
-        )
+
+        def send(c: AsyncClient) -> Awaitable[models.AppBskyFeedPost.CreateRecordResponse]:
+            # Not send_post(): it writes langs=["en"] when none are given, which is
+            # not what the preview showed (its hash covers the langs written).
+            record = models.AppBskyFeedPost.Record(
+                created_at=c.get_current_time_iso(),
+                text=post.text,
+                reply=reply_to,
+                embed=embed,
+                langs=langs or None,
+                facets=facets,
+            )
+            if c.me is None:  # pragma: no cover - set by login
+                raise AuthError("not logged in")
+            return c.app.bsky.feed.post.create(c.me.did, record)
+
+        response = await self._call("send_post", send, retry_network=False)
         return StrongRef(uri=response.uri, cid=response.cid)
 
     async def like(self, post: StrongRef) -> str:
@@ -632,36 +663,38 @@ def _convert_quote(view: models.AppBskyEmbedRecord.View) -> QuotedPost:
         text = value.text if isinstance(value, models.AppBskyFeedPost.Record) else None
         created = value.created_at if isinstance(value, models.AppBskyFeedPost.Record) else None
         return QuotedPost(
-            uri=record.uri,
+            uri=safe_at_uri(record.uri) or "",
             url=post_web_url(record.uri, record.author.handle),
             author=convert_author(record.author),
             text=untrusted(text),
             created_at=_dt(created),
         )
+    # These URIs come from the quoting post's own record: the author wrote them.
     if isinstance(record, models.AppBskyEmbedRecord.ViewNotFound):
-        return QuotedPost(uri=record.uri, unavailable="not_found")
+        return QuotedPost(uri=safe_at_uri(record.uri) or "", unavailable="not_found")
     if isinstance(record, models.AppBskyEmbedRecord.ViewBlocked):
-        return QuotedPost(uri=record.uri, unavailable="blocked")
+        return QuotedPost(uri=safe_at_uri(record.uri) or "", unavailable="blocked")
     if isinstance(record, models.AppBskyEmbedRecord.ViewDetached):
-        return QuotedPost(uri=record.uri, unavailable="detached")
+        return QuotedPost(uri=safe_at_uri(record.uri) or "", unavailable="detached")
     # Quoted feed generators, lists, starter packs: show only the URI.
     return QuotedPost(uri=safe_at_uri(str(getattr(record, "uri", ""))) or "")
 
 
 def _convert_media(media: object) -> tuple[EmbedKind | None, Embed]:
     if isinstance(media, models.AppBskyEmbedImages.View):
-        return "images", Embed(image_alts=[untrusted(i.alt) for i in media.images])
+        alts = [untrusted(i.alt, ALT_MAX_LEN) for i in media.images]
+        return "images", Embed(image_alts=alts)
     if isinstance(media, models.AppBskyEmbedGallery.View):
-        alts = [untrusted(getattr(i, "alt", None)) for i in media.items]
+        alts = [untrusted(getattr(i, "alt", None), ALT_MAX_LEN) for i in media.items]
         return "images", Embed(image_alts=alts)
     if isinstance(media, models.AppBskyEmbedVideo.View):
-        return "video", Embed(has_video=True, video_alt=untrusted(media.alt))
+        return "video", Embed(has_video=True, video_alt=untrusted(media.alt, ALT_MAX_LEN))
     if isinstance(media, models.AppBskyEmbedExternal.View):
         ext = media.external
         link = Link(
             url=untrusted(safe_url(ext.uri)),
-            title=untrusted(ext.title),
-            description=untrusted(ext.description),
+            title=untrusted(ext.title, TITLE_MAX_LEN),
+            description=untrusted(ext.description, DESCRIPTION_MAX_LEN),
         )
         return "link", Embed(link=link)
     return None, Embed()
@@ -687,9 +720,12 @@ def convert_post(
     langs: list[str] | None = None
     parent_uri = root_uri = None
     if isinstance(record, models.AppBskyFeedPost.Record):
-        text, created, langs = record.text, record.created_at, record.langs
+        # Record fields are written by the author and not validated on read:
+        # keep only values that have the right shape.
+        text, created, langs = record.text, record.created_at, safe_langs(record.langs)
         if record.reply is not None:
-            parent_uri, root_uri = record.reply.parent.uri, record.reply.root.uri
+            parent_uri = safe_at_uri(record.reply.parent.uri)
+            root_uri = safe_at_uri(record.reply.root.uri)
     kind, embed = convert_embed(view.embed)
     return Post(
         uri=view.uri,
@@ -707,7 +743,7 @@ def convert_post(
         reposted_by=reposted_by,
         embed_kind=kind,
         cid=view.cid,
-        langs=list(langs) if langs else None,
+        langs=langs,
         embed=embed,
     )
 
@@ -744,7 +780,7 @@ def convert_notification(
         is_read=n.is_read,
         uri=n.uri,
         url=url,
-        subject_uri=n.reason_subject,
+        subject_uri=safe_at_uri(n.reason_subject),
         text=untrusted(text),
     )
 

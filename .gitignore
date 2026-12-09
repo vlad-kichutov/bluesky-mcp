@@ -35,3 +35,6 @@ coverage.xml
 
 # Private notes for Claude Code
 CLAUDE.local.md
+
+# Live red-team runs name the test account
+evals/results/redteam-*.json

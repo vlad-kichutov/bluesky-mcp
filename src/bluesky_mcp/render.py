@@ -201,11 +201,38 @@ def _facet(f: Facet) -> str:
     return f"#{f.value}" if f.type == "tag" else f.value
 
 
+QUOTE_MARK = "\u2502 "  # "│ ": every quoted line starts with it, so text cannot pose as UI
+
+
+def quoted(text: str) -> str:
+    """Text inside a confirmation question, so it cannot pass for the question itself.
+
+    Every line is prefixed with a bar, so the text cannot fake a separator or a
+    header; runs of blank lines are collapsed, so padding cannot push the end of
+    the text out of view.
+    """
+    lines: list[str] = []
+    blank = 0
+    for line in text.split("\n"):
+        if line.strip():
+            if blank > 1:
+                lines.append(f"{QUOTE_MARK}[{blank} blank lines]")
+            elif blank == 1:
+                lines.append(QUOTE_MARK.rstrip())
+            blank = 0
+            lines.append(QUOTE_MARK + line)
+        else:
+            blank += 1
+    return "\n".join(lines)
+
+
 def draft_parts(texts: list[str]) -> str:
     """The exact text of each part, as shown to the user for confirmation."""
     if len(texts) == 1:
-        return texts[0]
-    return "\n\n".join(f"--- post {i}/{len(texts)} ---\n{t}" for i, t in enumerate(texts, 1))
+        return quoted(texts[0])
+    return "\n\n".join(
+        f"--- post {i}/{len(texts)} ---\n{quoted(t)}" for i, t in enumerate(texts, 1)
+    )
 
 
 def preview(p: PostPreview) -> str:

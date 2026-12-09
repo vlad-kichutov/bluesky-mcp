@@ -63,8 +63,15 @@ class SecretMaskingFilter(logging.Filter):
         record.msg = self._mask(record.getMessage())
         record.args = None
         for key, value in list(vars(record).items()):
-            if key not in _STANDARD_ATTRS and isinstance(value, str):
+            if key in _STANDARD_ATTRS or key.startswith("_"):
+                continue
+            if isinstance(value, str):
                 setattr(record, key, self._mask(value))
+            elif not isinstance(value, int | float | bool | None):
+                # Containers (the audit entry is a dict): check them as rendered JSON.
+                rendered = json.dumps(value, default=str, ensure_ascii=False)
+                if any(secret in rendered for secret in self._secrets):
+                    setattr(record, key, self._mask(rendered))
         if record.exc_info and record.exc_info[1] is not None:
             # Render the traceback now so it can be masked, then drop the raw exception.
             record.exc_text = self._mask(logging.Formatter().formatException(record.exc_info))

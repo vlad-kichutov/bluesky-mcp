@@ -6,10 +6,12 @@ client-side permission prompts are hints on top; they are never relied upon.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import logging
 import os
+import stat
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -217,8 +219,19 @@ class AuditLog:
                 ) from None
 
     def _open(self) -> int:
+        """Open for appending; refuse symlinks and anything not a regular file of ours.
+
+        Otherwise a link planted at the path (e.g. in a shared /tmp) would make the
+        server chmod and append to a file the link points to.
+        """
         assert self._path is not None  # noqa: S101 - only called when a path is set
-        return os.open(self._path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+        fd = os.open(self._path, flags, 0o600)
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            os.close(fd)
+            raise OSError(errno.EPERM, "not a regular file owned by this user")
+        return fd
 
     def record(
         self,

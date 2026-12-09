@@ -101,3 +101,28 @@ def test_urls() -> None:
         "https://bsky.app/profile/alice.bsky.social/post/3kabc"
     )
     assert profile_web_url(DID) == f"https://bsky.app/profile/{DID}"
+
+
+# --- found in the security audit (2026-12-09) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://bsky.app/profile/alice.bsky.social/post/..",
+        "https://bsky.app/profile/alice.bsky.social/post/.",
+        "at://did:plc:abc/app.bsky.feed.post/.",
+        # userinfo: a reader sees evil.example, urlsplit sees bsky.app
+        "https://evil.example@bsky.app/profile/alice.bsky.social/post/p1",
+        "https://evil.example\\@bsky.app/profile/alice.bsky.social/post/p1",
+    ],
+)
+def test_rejects_tricky_post_refs(value: str) -> None:
+    with pytest.raises(InvalidArgumentError):
+        parse_post(value)
+
+
+def test_rejects_non_ascii_handles() -> None:
+    """The Kelvin sign lowercases to "k": it must not pass as kelly.bsky.social."""
+    with pytest.raises(InvalidArgumentError):
+        parse_actor("\u212aelly.bsky.social")

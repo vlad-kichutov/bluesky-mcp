@@ -133,7 +133,8 @@ def client_can_elicit(ctx: Context) -> bool:
 
 def _excerpt(info: PostInfo) -> str:
     text = info.text.untrusted if info.text else "(no text)"
-    return text if len(text) <= CONFIRM_TEXT_LIMIT else text[:CONFIRM_TEXT_LIMIT] + "…"
+    text = text if len(text) <= CONFIRM_TEXT_LIMIT else text[:CONFIRM_TEXT_LIMIT] + "…"
+    return render.quoted(text)
 
 
 def register_write_tools(  # noqa: PLR0915
@@ -198,7 +199,9 @@ def register_write_tools(  # noqa: PLR0915
                 detail=type(exc).__name__,
             )
             raise
-        except BlueskyError as exc:
+        except BaseException as exc:
+            # Network errors, bugs, and the client cancelling the call: every
+            # attempt that may have reached Bluesky is on record.
             safety.audit.record(
                 tool=tool,
                 target=target,
@@ -386,11 +389,14 @@ def register_write_tools(  # noqa: PLR0915
         if me is None:
             return NotAsked(reason="not_needed")
         p = stored.preview
-        lines = [f"Publish to Bluesky as @{me.handle}?"]
+        count = "1 post" if len(p.parts) == 1 else f"a thread of {len(p.parts)} posts"
+        lines = [f"Publish {count} to Bluesky as @{me.handle}?"]
         if p.reply_to:
             lines.append(f"Reply to: {p.reply_to}")
         if p.quote:
             lines.append(f"Quoting: {p.quote}")
+        if p.langs:
+            lines.append(f"Languages: {', '.join(p.langs)}")
         lines.append("")
         lines.append(render.draft_parts([part.text for part in p.parts]))
         return ask(ctx, "\n".join(lines), dangerous=True)
@@ -435,15 +441,16 @@ def register_write_tools(  # noqa: PLR0915
                             quote=draft.quote if first else None,
                             langs=draft.langs,
                         )
-                except BlueskyError as exc:
+                except BaseException as exc:
                     safety.budget.refund(len(draft.parts) - i - 1)
-                    if not published:
-                        raise
+                    if not published or not isinstance(exc, Exception):
+                        raise  # nothing to report yet, or cancelled: nobody is listening
+                    reason = str(exc) if isinstance(exc, BlueskyError) else "unexpected error."
                     urls = ", ".join(_post_url(r.uri) for r in published)
                     raise ToolError(
                         f"Published {len(published)} of {len(draft.parts)} posts, then failed: "
-                        f"{exc} Already published: {urls}. The preview is used up; ask the user "
-                        "whether to delete these posts or to prepare the rest as replies."
+                        f"{reason} Already published: {urls}. The preview is used up; ask the "
+                        "user whether to delete these posts or to prepare the rest as replies."
                     ) from None
                 safety.audit.record(
                     tool=tool, target=target, result="ok", preview_id=preview_id, record_uri=ref.uri

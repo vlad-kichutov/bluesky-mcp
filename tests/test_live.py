@@ -151,6 +151,7 @@ async def test_write_round_trip(
     results = [
         json.loads(line)["result"] for line in (tmp_path / "audit.jsonl").read_text().splitlines()
     ]
-    # publish, like, unlike, delete; "error" entries are retries while indexing.
+    # publish, like, unlike, delete. While the AppView catches up, a retry may end
+    # in "error" (not found yet) or "refused" (state changed after the question).
     assert results.count("ok") == 4
-    assert set(results) <= {"ok", "error"}
+    assert set(results) <= {"ok", "error", "refused"}

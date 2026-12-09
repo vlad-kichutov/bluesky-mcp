@@ -64,9 +64,17 @@ def is_handle(value: str) -> bool:
     return HANDLE_RE.fullmatch(value) is not None
 
 
+def is_rkey(value: str) -> bool:
+    """A valid record key; "." and ".." are forbidden by the spec."""
+    return RKEY_RE.fullmatch(value) is not None and value not in (".", "..")
+
+
 def _normalize_repo(value: str) -> str | None:
     """Return a canonical handle (lowercase) or DID, or None if invalid."""
     value = value.strip().removeprefix("@")
+    if not value.isascii():
+        # Checked before lower(): "\u212a" (Kelvin sign) lowercases to "k".
+        return None
     if is_did(value):
         return value
     lowered = value.lower()
@@ -77,9 +85,13 @@ def _web_path(value: str) -> list[str] | None:
     """Path segments of a bsky.app URL, or None if the value is not one."""
     if "://" not in value and not value.lower().startswith(("bsky.app/", "www.bsky.app/")):
         return None
+    if "\\" in value:
+        return None  # browsers read "\\" as "/", urlsplit does not: hosts would disagree
     url = urlsplit(value if "://" in value else f"https://{value}")
     if url.scheme not in ("http", "https") or (url.hostname or "") not in WEB_HOSTS:
         return None
+    if "@" in url.netloc:
+        return None  # https://evil.example@bsky.app/... : userinfo is never part of a link
     return [seg for seg in url.path.split("/") if seg]
 
 
@@ -119,7 +131,7 @@ def parse_post(value: str) -> PostRef:
         parts = value.removeprefix("at://").split("?")[0].split("#")[0].split("/")
         if len(parts) == 3 and parts[1] == POST_COLLECTION:
             repo = _normalize_repo(parts[0])
-            if repo and RKEY_RE.fullmatch(parts[2]):
+            if repo and is_rkey(parts[2]):
                 return PostRef(repo, parts[2])
         raise InvalidArgumentError(f"post: {value!r} is not a post AT-URI. {POST_HINT}")
 
@@ -127,7 +139,7 @@ def parse_post(value: str) -> PostRef:
     if segments is not None:
         if len(segments) == 4 and segments[0] == "profile" and segments[2] == "post":
             repo = _normalize_repo(segments[1])
-            if repo and RKEY_RE.fullmatch(segments[3]):
+            if repo and is_rkey(segments[3]):
                 return PostRef(repo, segments[3])
         raise InvalidArgumentError(f"post: not a bsky.app post URL. {POST_HINT}")
 

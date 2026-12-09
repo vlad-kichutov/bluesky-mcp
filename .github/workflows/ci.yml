@@ -107,7 +107,7 @@ jobs:
           enable-cache: false
       - name: Versions agree everywhere (what the release tag will be checked against)
         run: python3 scripts/check_release.py "v$(uv version --short)"
-      - run: uv build
+      - run: uv build --build-constraints build-constraints.txt --require-hashes
       - name: Smoke-test the wheel in a clean environment
         run: |
           uv venv --python 3.11 /tmp/smoke

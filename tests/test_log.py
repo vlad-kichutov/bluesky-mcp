@@ -79,3 +79,11 @@ def test_level_filtering() -> None:
             root.addHandler(h)
         root.setLevel(saved_level)
     assert [r["msg"] for r in _lines(buf)] == ["shown"]
+
+
+def test_masks_secret_inside_container_extras(stream: io.StringIO) -> None:
+    log = logging.getLogger("bluesky_mcp.test")
+    log.info("dict", extra={"d": {"k": FAKE_PASSWORD}, "l": [FAKE_PASSWORD], "n": 3})
+    (line,) = _lines(stream)
+    assert FAKE_PASSWORD not in json.dumps(line)
+    assert line["n"] == 3

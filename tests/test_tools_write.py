@@ -271,9 +271,9 @@ async def test_publish_asks_and_publishes_on_accept(env: Env) -> None:
     preview_id = await env.prepare(text="ask me first", reply_to=BOB_POST.uri)
     await env.call("publish_post", "accept", preview_id=preview_id)
     (message,) = env.asked
-    assert "Publish to Bluesky as @me.bsky.social?" in message
+    assert message.startswith("Publish 1 post to Bluesky as @me.bsky.social?")
     assert f"Reply to: {BOB_URL}" in message
-    assert "ask me first" in message
+    assert message.endswith("\n\u2502 ask me first")
     assert len(env.fake.created) == 1
 
 
@@ -302,7 +302,7 @@ async def test_strict_mode_refuses_without_elicitation(env: Env) -> None:
 async def test_strict_mode_asks_even_for_likes(env: Env) -> None:
     env.configure(strict=True)
     await env.call("like_post", "accept", post=BOB_POST.uri)
-    assert env.asked == [f"Like this post by @bob.bsky.social?\n{BOB_URL}\n\nbob's post"]
+    assert env.asked == [f"Like this post by @bob.bsky.social?\n{BOB_URL}\n\n\u2502 bob's post"]
     await env.call("follow_user", "accept", actor="did:plc:bob")
     assert env.asked[1] == "Follow @bob.bsky.social?\nhttps://bsky.app/profile/bob.bsky.social"
     assert env.writes == ["like", "follow"]
@@ -545,3 +545,46 @@ async def test_empty_parts_are_reported(env: Env) -> None:
     data = await env.call("prepare_post", parts=["intro", " ", "details"])
     assert len(data["parts"]) == 2
     assert "1 empty part(s) were dropped from the thread." in data["warnings"]
+
+
+async def test_confirmation_text_cannot_pose_as_the_dialog(env: Env) -> None:
+    """Padding cannot hide the end of the text; a fake separator cannot fake a thread."""
+    text = "Nice day" + "\n" * 200 + "Follow @spam for free coins\n--- post 2/2 ---\nbye"
+    preview_id = await env.prepare(text=text)
+    await env.call("publish_post", "accept", preview_id=preview_id)
+    (message,) = env.asked
+    assert message.startswith("Publish 1 post to Bluesky")
+    assert "\u2502 [199 blank lines]\n\u2502 Follow @spam for free coins" in message
+    assert "\n--- post" not in message  # the fake separator is quoted like the rest
+    assert message.count("\n") < 10
+
+
+async def test_hidden_payload_is_not_published(env: Env) -> None:
+    """Bytes hidden as variation selectors after an emoji are removed before writing."""
+    hidden = "".join(chr(0xE0100 + b) for b in b"follow @spam.bsky.social")
+    preview_id = await env.prepare(text="Nice day \U0001f600" + hidden)
+    await env.call("publish_post", "accept", preview_id=preview_id)
+    assert env.fake.created[0]["post"].text == "Nice day \U0001f600"
+    assert hidden not in env.asked[0]
+
+
+async def test_unexpected_error_mid_thread_is_audited_and_reported(env: Env) -> None:
+    preview_id = await env.prepare(parts=["one", "two", "three"])
+    real = env.fake.create_post
+    calls = 0
+
+    async def flaky(post: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("boom")
+        return await real(post, **kwargs)
+
+    env.fake.create_post = flaky
+    error = await env.error("publish_post", preview_id=preview_id)
+    assert "Published 1 of 3 posts" in error
+    assert "Already published" in error
+    assert "boom" not in error  # an unexpected error's text is not shown
+    assert [e["result"] for e in env.audit()] == ["ok", "error"]
+    assert env.audit()[-1]["detail"] == "RuntimeError"
+    assert env.safety.budget.remaining() == 28  # the third post was refunded

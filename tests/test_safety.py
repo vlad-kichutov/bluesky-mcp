@@ -171,3 +171,30 @@ def test_singular_budget_message() -> None:
     budget.reserve(1)
     with pytest.raises(BudgetExceededError, match=r"\(1 write per hour\)"):
         budget.reserve(1)
+
+
+def test_audit_log_refuses_a_symlink(tmp_path: Path) -> None:
+    """A link planted at the path must not redirect writes or chmod its target."""
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep\n")
+    victim.chmod(0o644)
+    link = tmp_path / "audit.jsonl"
+    link.symlink_to(victim)
+    with pytest.raises(ConfigError, match="BLUESKY_AUDIT_LOG"):
+        AuditLog(link)
+    assert victim.read_text() == "keep\n"
+    assert stat.S_IMODE(victim.stat().st_mode) == 0o644
+
+
+def test_audit_log_refuses_a_link_swapped_in_later(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "audit.jsonl"
+    log = AuditLog(path)
+    victim = tmp_path / "victim.txt"
+    victim.write_text("")
+    path.unlink()
+    path.symlink_to(victim)
+    log.record(tool="like_post", target="at://x", result="ok")
+    assert victim.read_text() == ""
+    assert "failed to write the audit log" in caplog.text

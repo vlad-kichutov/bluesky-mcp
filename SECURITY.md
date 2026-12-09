@@ -35,7 +35,9 @@ All of these are enforced by the server. Tool annotations (`readOnlyHint`,
    between preview and publish.
 3. **Confirmation by the user** (T1, T2). If the client supports MCP elicitation,
    the server asks the user before `publish_post`, `unlike_post`, `unfollow_user`
-   and `delete_post`, showing the exact text or target. Decline or cancel means
+   and `delete_post`, showing the exact text or target. Quoted text is prefixed
+   with a bar on every line and long runs of blank lines are collapsed, so the
+   text cannot pose as part of the question or hide its own ending. Decline or cancel means
    nothing is written. The model cannot answer this question: it goes from the
    server to the client's UI. With `BLUESKY_REQUIRE_CONFIRMATION=true` the server
    asks before every write, including likes and follows, and refuses to write in
@@ -47,13 +49,18 @@ All of these are enforced by the server. Tool annotations (`readOnlyHint`,
 5. **Untrusted content** (T1). Text written by others (posts, names, bios, alt
    text, link cards and their URLs) is returned in fields marked
    `{"untrusted": "..."}` (`x-untrusted` in the schema) and between
-   `<untrusted>` delimiters in text. Zero-width, bidirectional, Unicode tag and
-   control characters are removed; attempts to close or open a delimiter from
-   inside the text are neutralized. The server instructions tell the model to
-   treat such content as data. A corpus of injection payloads is tested against
-   every place third-party text appears (`tests/test_injection.py`). Text the
-   model asks to publish is cleaned of invisible characters too, so hidden
-   instructions cannot be posted onward.
+   `<untrusted>` delimiters in text. Invisible characters are removed by Unicode
+   category (format, control, private-use, unassigned), together with blank
+   letters and variation selectors, which can hide arbitrary bytes after an emoji;
+   real emoji sequences keep rendering. Attempts to close or open a delimiter from
+   inside the text are neutralized, including look-alikes that become a real tag
+   under NFKC normalization, in linear time. Fields the author writes into a record
+   (language tags, reply and quote URIs) are dropped unless they have the right
+   shape, and fields without a lexicon length limit (alt text, link cards) are
+   capped. The server instructions tell the model to treat such content as data. A
+   corpus of injection payloads is tested against every place third-party text
+   appears (`tests/test_injection.py`). Text the model asks to publish is cleaned
+   of invisible characters too, so hidden instructions cannot be posted onward.
 6. **Secrets** (T3). The handle and app password come only from environment
    variables, never from tool arguments. The server refuses to start unless the
    password has the app-password format (`xxxx-xxxx-xxxx-xxxx`), so a main
@@ -63,9 +70,11 @@ All of these are enforced by the server. Tool annotations (`readOnlyHint`,
    (default 30) in any sliding hour; each post of a thread counts. Writes are not
    retried after network errors, because the first attempt may have succeeded.
 8. **Audit log.** Every write attempt is logged with time, tool, target, preview
-   hash and result (`ok`, `error`, `declined`, `refused`). Set
-   `BLUESKY_AUDIT_LOG` to also append it to a JSONL file created with mode 0600.
-   Post text and secrets are never written to it.
+   hash and result (`ok`, `error`, `declined`, `refused`), including attempts
+   that end in an unexpected error or a cancelled call. Set `BLUESKY_AUDIT_LOG` to
+   also append it to a JSONL file created with mode 0600; the server refuses a
+   symlink or a file it does not own at that path. Post text and secrets are never
+   written to it.
 9. **Validation** (T5). AT-URIs, DIDs, handles and bsky.app URLs are parsed
    strictly; text is limited to 300 graphemes and 3000 bytes per post. The server
    never fetches external URLs, so it has no SSRF surface (link preview cards are
@@ -94,5 +103,11 @@ commit, modes, the budget and the client's own tool-permission prompt.
   `BLUESKY_REQUIRE_CONFIRMATION` if your client supports elicitation.
 - **State is per process.** Previews, the budget and the audit trail in memory
   reset when the server restarts. Bluesky's own rate limits still apply.
+- **Confirmation binds the text, not every lookup.** On protocol versions before
+  2026-07-28, a handle that changes owner between the question and the action
+  could make `unfollow_user` or `unlike_post` act on another target than the one
+  shown. Newer protocol versions re-ask in that case.
+- **Volume is capped per field, not per response.** Fifty posts with long alt
+  texts still make a large response; clients cap tool output on their side.
 - **Cleaning is not detection.** Removing invisible characters and marking text
   as untrusted reduces risk; it does not make a model immune to persuasion.

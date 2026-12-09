@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
+from urllib.parse import urlsplit
 
 from bluesky_mcp import __version__
 
@@ -27,6 +28,13 @@ Shutdown = Callable[[], None]
 
 def noop() -> None:
     return None
+
+
+def _origin(url: str) -> str:
+    """scheme://host:port only: the URL may carry credentials (user:pass@, ?api-key=)."""
+    parts = urlsplit(url)
+    host = parts.hostname or "?"
+    return f"{parts.scheme}://{host}" + (f":{parts.port}" if parts.port else "")
 
 
 def configure_tracing(environ: Mapping[str, str]) -> Shutdown:
@@ -56,5 +64,5 @@ def configure_tracing(environ: Mapping[str, str]) -> Shutdown:
     provider = TracerProvider(resource=resource)
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
     trace.set_tracer_provider(provider)
-    logger.info("tracing enabled", extra={"otlp_endpoint": endpoint})
+    logger.info("tracing enabled", extra={"otlp_endpoint": _origin(endpoint)})
     return provider.shutdown

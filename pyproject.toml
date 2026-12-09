@@ -67,7 +67,7 @@ build-backend = "hatchling.build"
 # An explicit list, so local files (notes, editor settings) can never be shipped.
 include = [
     "src", "tests", "evals", "scripts", "README.md", "LICENSE", "CHANGELOG.md",
-    "SECURITY.md", "CONTRIBUTING.md", "pyproject.toml", "uv.lock",
+    "SECURITY.md", "CONTRIBUTING.md", "pyproject.toml", "uv.lock", "build-constraints.txt",
 ]
 
 [tool.hatch.build.targets.wheel]

@@ -1,4 +1,4 @@
-# Actions and base images are pinned exactly (SHA, tag); Dependabot proposes updates.
+# Actions (commit SHA) and base images (digest) are pinned exactly; Dependabot proposes updates.
 # A 7-day cooldown skips releases that may still be pulled as compromised.
 version: 2
 updates:

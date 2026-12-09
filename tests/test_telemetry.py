@@ -132,3 +132,16 @@ def test_missing_extra_is_a_warning(
         stop = telemetry.configure_tracing({"OTEL_EXPORTER_OTLP_ENDPOINT": "http://x:4318"})
     assert stop is telemetry.noop
     assert "bluesky-mcp[otel]" in caplog.text
+
+
+def test_tracing_log_hides_endpoint_credentials(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    installed: list[TracerProvider] = []
+    monkeypatch.setattr("opentelemetry.trace.set_tracer_provider", installed.append)
+    endpoint = "https://user:s3cr3t@otlp.example.com:4318/v1/traces?api-key=k3y"
+    with caplog.at_level(logging.INFO, logger="bluesky_mcp.telemetry"):
+        stop = telemetry.configure_tracing({"OTEL_EXPORTER_OTLP_ENDPOINT": endpoint})
+    stop()
+    (record,) = [r for r in caplog.records if r.getMessage() == "tracing enabled"]
+    assert record.__dict__["otlp_endpoint"] == "https://otlp.example.com:4318"
