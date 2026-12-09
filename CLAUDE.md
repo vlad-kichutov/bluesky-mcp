@@ -22,11 +22,12 @@ npx @modelcontextprotocol/inspector uv run --env-file .env bluesky-mcp
 - Conventional Commits.
 - Every tool output is a pydantic model; every tool parameter is `Annotated[T, Field(...)]`.
 - Tool names are `verb_noun` with a one-line description.
+- Source files must stay ASCII-only for invisible characters: write `"\u200b"`, never the literal character (ruff PLE2515 enforces it).
 
 ## Stack
 
 - Python 3.11+, managed by uv. `uv.lock` is committed.
-- `mcp~=2.3` (official SDK), `pydantic` v2; from M1: `atproto==0.0.75`, `regex` (grapheme counting).
+- `mcp~=2.3` (official SDK), `pydantic` v2, `atproto==0.0.75`; from M2: `regex` (grapheme counting).
 - Dev: ruff, pyright (strict), pytest, pytest-asyncio, coverage.
 
 ## MCP SDK 2.x: most tutorials online are outdated
@@ -47,10 +48,14 @@ npx @modelcontextprotocol/inspector uv run --env-file .env bluesky-mcp
 - Logging: use stdlib `logging` to stderr. `ctx.info`/`ctx.log` are deprecated. Never write to stdout in stdio mode.
 - Tests:
   - use `from mcp import Client`, then `async with Client(srv, mode=...) as c`;
-  - run protocol tests in both `mode="auto"` and `mode="legacy"`.
+  - run protocol tests in both `mode="auto"` and `mode="legacy"`;
+  - open the `Client` inside the test body, not in an async yield fixture: anyio cancel scopes must enter and exit in the same task.
+- Tools that build their own text return `Annotated[CallToolResult, ResultModel]`: the SDK still publishes `outputSchema` and validates `structured_content`.
+- Do not use `from __future__ import annotations` in tool modules: the SDK reads closure signatures at registration.
 - When unsure, read the installed package source (`uv run python -c "import mcp, inspect; ..."`), not blog posts.
 
 ## atproto gotchas
+
 
 - `send_post("plain string")` does not detect facets. Build them with `client_utils.TextBuilder`, or use `detect_facets` / `detect_mentions` and resolve mention handles to DIDs yourself. Offsets are in UTF-8 bytes.
 - atproto does not count graphemes. Enforce 300 graphemes and 3000 bytes yourself.
@@ -59,6 +64,8 @@ npx @modelcontextprotocol/inspector uv run --env-file .env bluesky-mcp
 - Rate limiting: handle `RateLimitExceededError` and use `.reset_at` for backoff.
 
 ## Architecture rules
+
+- Layout: `bluesky.py` (client layer, only atproto importer) → `models.py` (output models) → `tools/` (tools) → `render.py` (text output); `refs.py` and `params.py` normalize input; `untrusted.py` cleans and marks third-party text.
 
 - `src/bluesky_mcp/` layout. All atproto calls live behind a client interface (Protocol) in one module. Tools never import `atproto` directly. Unit tests use a fake client.
 - Third-party text goes into explicitly marked untrusted fields, with zero-width and bidi control characters stripped.

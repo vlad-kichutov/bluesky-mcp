@@ -5,7 +5,7 @@
 [![CI](https://github.com/vlad-kichutov/bluesky-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/vlad-kichutov/bluesky-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> **Status: pre-alpha.** The server skeleton runs, but no Bluesky tools are available yet.
+> **Status: pre-alpha.** Read-only tools work; write tools (with preview → commit) are in progress.
 > This is an unofficial project and is not affiliated with Bluesky Social PBC.
 
 ## Why
@@ -15,6 +15,21 @@
   the model can only publish exactly what was previewed.
 - **Prompt-injection aware.** Content written by other people comes back in clearly
   marked untrusted fields, with invisible control characters removed.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `get_notifications` | Your notifications (mentions, replies, quotes, follows, likes, reposts); filters by time, type, unread. Never marks them read. |
+| `find_unanswered_mentions` | Mentions, replies and quotes of you that you have not replied to yet. |
+| `get_timeline` | Your home timeline, optionally since a time (`24h`, `7d` or ISO 8601). |
+| `search_posts` | Search posts with author, language, date range, link-domain filters; sort by latest or top. |
+| `get_thread` | A whole thread from a bsky.app URL or AT-URI: parents and a depth-limited reply tree. |
+| `get_profile` | Profile, follow status in both directions and recent posts. Accepts handle, DID or URL. |
+
+Every tool returns compact text for the model plus `structuredContent` with an output schema.
+Third-party text (posts, names, bios, alt text, link cards) is cleaned of invisible characters
+and wrapped as untrusted: `<untrusted>…</untrusted>` in text, `{"untrusted": "…"}` in JSON.
 
 ## Configuration
 

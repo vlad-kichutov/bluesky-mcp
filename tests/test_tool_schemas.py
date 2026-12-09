@@ -1,0 +1,69 @@
+"""Contract tests for the published tool list: names, descriptions, annotations, schemas.
+
+The full tool list is snapshotted in tests/snapshots/tools.json. A change to any
+tool's name, description or schema fails this test until the snapshot is
+regenerated on purpose:  UPDATE_SNAPSHOTS=1 uv run pytest tests/test_tool_schemas.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from mcp import Client
+
+from bluesky_mcp.config import Settings
+from bluesky_mcp.server import build_server
+from tests.fakes import FakeBluesky
+
+SNAPSHOT = Path(__file__).parent / "snapshots" / "tools.json"
+NAME_RE = re.compile(r"^[a-z]+(_[a-z]+)+$")
+
+
+async def _tools(settings: Settings) -> list[dict[str, Any]]:
+    async with Client(build_server(settings, client=FakeBluesky())) as client:
+        result = await client.list_tools()
+    return [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in result.tools]
+
+
+async def test_tools_snapshot(settings: Settings) -> None:
+    tools = await _tools(settings)
+    rendered = json.dumps(tools, indent=2, sort_keys=True) + "\n"
+    if os.environ.get("UPDATE_SNAPSHOTS") == "1" or not SNAPSHOT.exists():
+        SNAPSHOT.parent.mkdir(exist_ok=True)
+        SNAPSHOT.write_text(rendered, encoding="utf-8")
+    assert rendered == SNAPSHOT.read_text(encoding="utf-8"), (
+        "Tool list changed. If intended, regenerate with UPDATE_SNAPSHOTS=1 (see module docstring)."
+    )
+
+
+async def test_tool_conventions(settings: Settings) -> None:
+    for tool in await _tools(settings):
+        name = tool["name"]
+        assert NAME_RE.fullmatch(name), f"{name}: tool names are verb_noun"
+        assert tool.get("title"), f"{name}: missing title"
+        description = tool.get("description", "")
+        assert description and "\n" not in description, f"{name}: one-line description"
+        annotations = tool["annotations"]
+        assert annotations["readOnlyHint"] is True, name
+        assert annotations["openWorldHint"] is True, name
+        assert "outputSchema" in tool, f"{name}: structured output"
+        for param, schema in tool["inputSchema"]["properties"].items():
+            assert schema.get("description"), f"{name}.{param}: missing description"
+
+
+async def test_untrusted_fields_are_marked_in_output_schemas(settings: Settings) -> None:
+    for tool in await _tools(settings):
+        defs = tool["outputSchema"].get("$defs", {})
+        if "Untrusted" in defs:
+            assert defs["Untrusted"]["x-untrusted"] is True
+        text = json.dumps(tool["outputSchema"])
+        # Third-party text fields must reference the Untrusted type, never plain strings.
+        for field in ("display_name", "bio", "text", "title", "description", "video_alt"):
+            for match in re.finditer(
+                rf'"{field}": \{{"anyOf": \[\{{"\$ref": "#/\$defs/(\w+)"', text
+            ):
+                assert match.group(1) == "Untrusted", f"{tool['name']}.{field}"

@@ -14,6 +14,8 @@ from typing import Any, TextIO
 
 MASK = "***"
 
+_NOISY_LOGGERS = ("httpx", "httpcore")
+
 # Attributes every LogRecord has; anything else was passed via ``extra=`` and is emitted.
 _STANDARD_ATTRS = frozenset(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName"}
 
@@ -92,3 +94,6 @@ def configure_logging(
         root.removeHandler(old)
     root.addHandler(handler)
     root.setLevel(level)
+    # HTTP clients log every request at INFO; keep them for warnings and errors only.
+    for noisy in _NOISY_LOGGERS:
+        logging.getLogger(noisy).setLevel(max(logging.WARNING, root.level))

@@ -19,6 +19,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
+    "atproto==0.0.75",
     "mcp~=2.3",
     "pydantic>=2.11,<3",
 ]
@@ -62,10 +63,12 @@ select = [
 ignore = [
     "TRY003",   # long messages in exceptions are fine: they are user-facing hints
     "PLR2004",  # magic values in comparisons
+    "PLR0913",  # tool signatures mirror the Bluesky API, many parameters are expected
+    "PLR0917",
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S603", "ANN", "PLR2004", "TRY301"]
+"tests/**" = ["S101", "S105", "S603", "ANN", "PLR2004", "TRY301", "PT018"]
 
 # --- pyright ------------------------------------------------------------
 

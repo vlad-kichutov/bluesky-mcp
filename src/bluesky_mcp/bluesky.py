@@ -1,0 +1,577 @@
+"""The Bluesky client layer: the only module that talks to ``atproto``.
+
+Tools depend on the ``BlueskyClient`` protocol and our own models, never on
+atproto types. This keeps tools testable with a fake client and isolates the
+pre-1.0 atproto API in one place.
+
+Session handling: log in once per process (lazily, on the first call), keep the
+session in memory only and let atproto refresh it. Bluesky allows only 30
+logins per 5 minutes, so we never log in per call; we re-login at most once
+when the session turns out to be unusable.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import Any, Protocol, TypeVar
+
+from atproto import AsyncClient, models
+from atproto.exceptions import (
+    AtProtocolError,
+    BadRequestError,
+    InvokeTimeoutError,
+    LoginRequiredError,
+    NetworkError,
+    RateLimitExceededError,
+    RequestErrorBase,
+    TokenRefreshError,
+    UnauthorizedError,
+)
+from pydantic import SecretStr
+
+from bluesky_mcp.models import (
+    Author,
+    Embed,
+    EmbedKind,
+    Link,
+    Me,
+    Notification,
+    NotificationsResult,
+    Post,
+    PostsResult,
+    Profile,
+    QuotedPost,
+    SearchResult,
+    ThreadNode,
+    ThreadResult,
+)
+from bluesky_mcp.refs import post_web_url, profile_web_url
+from bluesky_mcp.untrusted import safe_at_uri, safe_url, untrusted
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
+
+MAX_THREAD_NODES = 200
+
+
+# --- errors -----------------------------------------------------------------------
+
+
+class BlueskyError(Exception):
+    """Base error of the client layer. Messages are safe to show to the model."""
+
+
+class AuthError(BlueskyError):
+    """Login failed or the session is no longer valid."""
+
+
+class NotFoundError(BlueskyError):
+    """The requested post or account does not exist (or is not visible)."""
+
+
+class RateLimitedError(BlueskyError):
+    """Bluesky rate limit hit and the wait would be too long."""
+
+    def __init__(self, message: str, retry_at: datetime | None) -> None:
+        super().__init__(message)
+        self.retry_at = retry_at
+
+
+class InvalidRequestError(BlueskyError):
+    """Bluesky rejected the request parameters."""
+
+
+class UpstreamError(BlueskyError):
+    """Bluesky is unreachable or returned an unexpected error."""
+
+
+# --- interface --------------------------------------------------------------------
+
+
+class BlueskyClient(Protocol):
+    """Everything the tools need from Bluesky. Implemented by ``AtprotoBlueskyClient``."""
+
+    async def me(self) -> Me: ...
+
+    async def resolve_handle(self, handle: str) -> str: ...
+
+    async def list_notifications(
+        self, *, reasons: list[str] | None, limit: int, cursor: str | None
+    ) -> NotificationsResult: ...
+
+    async def get_timeline(self, *, limit: int, cursor: str | None) -> PostsResult: ...
+
+    async def search_posts(
+        self,
+        *,
+        query: str,
+        author: str | None,
+        lang: str | None,
+        since: str | None,
+        until: str | None,
+        domain: str | None,
+        sort: str,
+        limit: int,
+        cursor: str | None,
+    ) -> SearchResult: ...
+
+    async def get_thread(self, uri: str, *, depth: int, parent_height: int) -> ThreadResult: ...
+
+    async def get_profile(self, actor: str) -> Profile: ...
+
+    async def get_author_feed(
+        self, actor: str, *, include_replies: bool, limit: int, cursor: str | None
+    ) -> PostsResult: ...
+
+
+# --- implementation ---------------------------------------------------------------
+
+_AUTH_ERROR_CODES = frozenset(
+    {"AuthenticationRequired", "ExpiredToken", "InvalidToken", "AuthMissing"}
+)
+_NOT_FOUND_CODES = frozenset({"NotFound", "RecordNotFound", "ProfileNotFound", "ActorNotFound"})
+
+LOGIN_HINT = (
+    "Check BLUESKY_HANDLE and BLUESKY_APP_PASSWORD in the server configuration; "
+    "the app password may have been revoked."
+)
+
+
+def _login_error(exc: AtProtocolError) -> BlueskyError:
+    """Map a login failure to our error. Never includes the password or response body."""
+    if isinstance(exc, RateLimitExceededError):
+        return RateLimitedError("Bluesky login rate limit reached. Try again later.", exc.reset_at)
+    if isinstance(exc, NetworkError):
+        return UpstreamError("Bluesky is unreachable. Try again later.")
+    code = _xrpc_error(exc)[0] if isinstance(exc, RequestErrorBase) else ""
+    logger.warning("login failed", extra={"error_code": code, "error_type": type(exc).__name__})
+    return AuthError(f"Bluesky login failed. {LOGIN_HINT}")
+
+
+async def _close_quietly(client: AsyncClient) -> None:
+    """Close a client's HTTP pool; closing must never mask the real error."""
+    try:
+        await client.request.close()
+    except Exception:
+        logger.debug("failed to close atproto client", exc_info=True)
+
+
+def _xrpc_error(exc: RequestErrorBase) -> tuple[str, str]:
+    """(error code, message) of an XRPC error response, empty strings if unknown."""
+    content: Any = exc.response.content if exc.response is not None else None
+    if isinstance(content, dict):
+        fields: dict[str, Any] = content  # pyright: ignore[reportUnknownVariableType]
+        code: object = fields.get("error")
+        message: object = fields.get("message")
+    else:
+        code = getattr(content, "error", None)
+        message = getattr(content, "message", None)
+    return (str(code) if code else "", str(message) if message else "")
+
+
+class AtprotoBlueskyClient:
+    """``BlueskyClient`` on top of ``atproto.AsyncClient``."""
+
+    def __init__(
+        self,
+        handle: str,
+        app_password: SecretStr,
+        *,
+        client_factory: Callable[[], AsyncClient] = AsyncClient,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        max_rate_limit_wait: float = 30.0,
+        retries: int = 2,
+    ) -> None:
+        self._handle = handle
+        self._password = app_password
+        self._factory = client_factory
+        self._sleep = sleep
+        self._max_wait = max_rate_limit_wait
+        self._retries = retries
+        self._client: AsyncClient | None = None
+        self._me: Me | None = None
+        self._lock = asyncio.Lock()
+
+    # -- session --
+
+    async def _login(self) -> AsyncClient:
+        client = self._factory()
+        try:
+            profile = await client.login(self._handle, self._password.get_secret_value())
+        except AtProtocolError as exc:
+            await _close_quietly(client)
+            raise _login_error(exc) from None
+        if profile is None:  # pragma: no cover - login always fetches the profile here
+            await _close_quietly(client)
+            raise AuthError("Bluesky login returned no profile.")
+        self._me = Me(did=profile.did, handle=profile.handle)
+        logger.info("logged in", extra={"did": profile.did})
+        return client
+
+    async def _session(self, *, stale: AsyncClient | None = None) -> AsyncClient:
+        """The logged-in client. Pass ``stale`` to replace a client whose session failed.
+
+        Only the first caller that reports a given stale client logs in again;
+        concurrent callers that failed with the same client reuse the new one.
+        This keeps parallel calls from spending the 30-logins-per-5-minutes budget.
+        """
+        async with self._lock:
+            if stale is not None and self._client is stale:
+                self._client = None
+                await _close_quietly(stale)
+            if self._client is None:
+                self._client = await self._login()
+            return self._client
+
+    async def _call(self, op: Callable[[AsyncClient], Awaitable[T]]) -> T:
+        """Run an API call with login, rate-limit waits, retries and error mapping."""
+        client = await self._session()
+        attempt = 0
+        relogged = False
+        while True:
+            try:
+                return await op(client)
+            except RateLimitExceededError as exc:
+                wait = self._rate_limit_wait(exc.reset_at)
+                if attempt >= self._retries or wait is None or wait > self._max_wait:
+                    when = f" Retry after {exc.reset_at.isoformat()}." if exc.reset_at else ""
+                    raise RateLimitedError(
+                        f"Bluesky rate limit reached.{when}", exc.reset_at
+                    ) from None
+                logger.info("rate limited, waiting", extra={"seconds": round(wait, 1)})
+                await self._sleep(wait)
+            except (NetworkError, InvokeTimeoutError):
+                if attempt >= self._retries:
+                    raise UpstreamError("Bluesky is unreachable. Try again later.") from None
+                await self._sleep(0.5 * 2**attempt)
+            except (UnauthorizedError, TokenRefreshError, LoginRequiredError):
+                if relogged:
+                    raise AuthError(f"Bluesky session is not valid. {LOGIN_HINT}") from None
+                relogged = True
+                client = await self._session(stale=client)
+                continue
+            except BadRequestError as exc:
+                code, message = _xrpc_error(exc)
+                if code in _AUTH_ERROR_CODES and not relogged:
+                    relogged = True
+                    client = await self._session(stale=client)
+                    continue
+                if code in _AUTH_ERROR_CODES:
+                    raise AuthError(f"Bluesky session is not valid. {LOGIN_HINT}") from None
+                if code in _NOT_FOUND_CODES or "not found" in message.lower():
+                    raise NotFoundError(message or "Not found.") from None
+                raise InvalidRequestError(
+                    f"Bluesky rejected the request: {code or 'error'}"
+                    + (f" ({message})" if message else "")
+                ) from None
+            except AtProtocolError as exc:
+                logger.warning("bluesky error", extra={"error_type": type(exc).__name__})
+                raise UpstreamError("Bluesky returned an unexpected error.") from None
+            attempt += 1
+
+    async def aclose(self) -> None:
+        """Close the HTTP connection pool. The next call logs in again."""
+        async with self._lock:
+            if self._client is not None:
+                await _close_quietly(self._client)
+                self._client = None
+
+    @staticmethod
+    def _rate_limit_wait(reset_at: datetime | None) -> float | None:
+        if reset_at is None:
+            return None
+        return max(0.0, (reset_at - datetime.now(UTC)).total_seconds())
+
+    # -- API --
+
+    async def me(self) -> Me:
+        await self._session()
+        assert self._me is not None  # noqa: S101 - set by _login
+        return self._me
+
+    async def resolve_handle(self, handle: str) -> str:
+        response = await self._call(lambda c: c.resolve_handle(handle))
+        return response.did
+
+    async def list_notifications(
+        self, *, reasons: list[str] | None, limit: int, cursor: str | None
+    ) -> NotificationsResult:
+        params = models.AppBskyNotificationListNotifications.Params(
+            limit=limit, cursor=cursor, reasons=reasons
+        )
+        response = await self._call(lambda c: c.app.bsky.notification.list_notifications(params))
+        return NotificationsResult(
+            items=[convert_notification(n) for n in response.notifications],
+            next_cursor=response.cursor,
+        )
+
+    async def get_timeline(self, *, limit: int, cursor: str | None) -> PostsResult:
+        response = await self._call(lambda c: c.get_timeline(limit=limit, cursor=cursor))
+        return PostsResult(
+            items=[convert_feed_item(item) for item in response.feed], next_cursor=response.cursor
+        )
+
+    async def search_posts(
+        self,
+        *,
+        query: str,
+        author: str | None,
+        lang: str | None,
+        since: str | None,
+        until: str | None,
+        domain: str | None,
+        sort: str,
+        limit: int,
+        cursor: str | None,
+    ) -> SearchResult:
+        params = models.AppBskyFeedSearchPosts.Params(
+            q=query,
+            author=author,
+            lang=lang,
+            since=since,
+            until=until,
+            domain=domain,
+            sort=sort,
+            limit=limit,
+            cursor=cursor,
+        )
+        response = await self._call(lambda c: c.app.bsky.feed.search_posts(params))
+        return SearchResult(
+            items=[convert_post(p) for p in response.posts],
+            next_cursor=response.cursor,
+            hits_total=response.hits_total,
+        )
+
+    async def get_thread(self, uri: str, *, depth: int, parent_height: int) -> ThreadResult:
+        response = await self._call(
+            lambda c: c.get_post_thread(uri, depth=depth, parent_height=parent_height)
+        )
+        return convert_thread(response.thread)
+
+    async def get_profile(self, actor: str) -> Profile:
+        profile = await self._call(lambda c: c.get_profile(actor))
+        return convert_profile(profile)
+
+    async def get_author_feed(
+        self, actor: str, *, include_replies: bool, limit: int, cursor: str | None
+    ) -> PostsResult:
+        feed_filter = "posts_with_replies" if include_replies else "posts_no_replies"
+        response = await self._call(
+            lambda c: c.get_author_feed(actor, filter=feed_filter, limit=limit, cursor=cursor)
+        )
+        return PostsResult(
+            items=[convert_feed_item(item) for item in response.feed], next_cursor=response.cursor
+        )
+
+
+# --- conversion: atproto models -> our models -------------------------------------
+
+
+def _dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _web_url(at_uri: str) -> str:
+    """bsky.app URL of a post AT-URI, using the DID inside the URI."""
+    repo = at_uri.removeprefix("at://").split("/", 1)[0]
+    return post_web_url(at_uri, repo)
+
+
+def convert_author(
+    view: models.AppBskyActorDefs.ProfileViewBasic
+    | models.AppBskyActorDefs.ProfileView
+    | models.AppBskyActorDefs.ProfileViewDetailed,
+) -> Author:
+    return Author(
+        did=view.did,
+        handle=view.handle,
+        display_name=untrusted(view.display_name),
+        url=profile_web_url(view.handle),
+    )
+
+
+def _convert_quote(view: models.AppBskyEmbedRecord.View) -> QuotedPost:
+    record = view.record
+    if isinstance(record, models.AppBskyEmbedRecord.ViewRecord):
+        value = record.value
+        text = value.text if isinstance(value, models.AppBskyFeedPost.Record) else None
+        created = value.created_at if isinstance(value, models.AppBskyFeedPost.Record) else None
+        return QuotedPost(
+            uri=record.uri,
+            url=post_web_url(record.uri, record.author.handle),
+            author=convert_author(record.author),
+            text=untrusted(text),
+            created_at=_dt(created),
+        )
+    if isinstance(record, models.AppBskyEmbedRecord.ViewNotFound):
+        return QuotedPost(uri=record.uri, unavailable="not_found")
+    if isinstance(record, models.AppBskyEmbedRecord.ViewBlocked):
+        return QuotedPost(uri=record.uri, unavailable="blocked")
+    if isinstance(record, models.AppBskyEmbedRecord.ViewDetached):
+        return QuotedPost(uri=record.uri, unavailable="detached")
+    # Quoted feed generators, lists, starter packs: show only the URI.
+    return QuotedPost(uri=safe_at_uri(str(getattr(record, "uri", ""))) or "")
+
+
+def _convert_media(media: object) -> tuple[EmbedKind | None, Embed]:
+    if isinstance(media, models.AppBskyEmbedImages.View):
+        return "images", Embed(image_alts=[untrusted(i.alt) for i in media.images])
+    if isinstance(media, models.AppBskyEmbedGallery.View):
+        alts = [untrusted(getattr(i, "alt", None)) for i in media.items]
+        return "images", Embed(image_alts=alts)
+    if isinstance(media, models.AppBskyEmbedVideo.View):
+        return "video", Embed(has_video=True, video_alt=untrusted(media.alt))
+    if isinstance(media, models.AppBskyEmbedExternal.View):
+        ext = media.external
+        link = Link(
+            url=safe_url(ext.uri),
+            title=untrusted(ext.title),
+            description=untrusted(ext.description),
+        )
+        return "link", Embed(link=link)
+    return None, Embed()
+
+
+def convert_embed(embed: object) -> tuple[EmbedKind | None, Embed | None]:
+    if embed is None:
+        return None, None
+    if isinstance(embed, models.AppBskyEmbedRecord.View):
+        return "quote", Embed(quote=_convert_quote(embed))
+    if isinstance(embed, models.AppBskyEmbedRecordWithMedia.View):
+        _, media = _convert_media(embed.media)
+        return "quote_with_media", media.model_copy(update={"quote": _convert_quote(embed.record)})
+    kind, media = _convert_media(embed)
+    return (kind, media) if kind else (None, None)
+
+
+def convert_post(
+    view: models.AppBskyFeedDefs.PostView, *, reposted_by: Author | None = None
+) -> Post:
+    record = view.record
+    text = created = None
+    langs: list[str] | None = None
+    parent_uri = root_uri = None
+    if isinstance(record, models.AppBskyFeedPost.Record):
+        text, created, langs = record.text, record.created_at, record.langs
+        if record.reply is not None:
+            parent_uri, root_uri = record.reply.parent.uri, record.reply.root.uri
+    kind, embed = convert_embed(view.embed)
+    return Post(
+        uri=view.uri,
+        url=post_web_url(view.uri, view.author.handle),
+        author=convert_author(view.author),
+        text=untrusted(text),
+        created_at=_dt(created),
+        indexed_at=_dt(view.indexed_at),
+        reply_count=view.reply_count or 0,
+        repost_count=view.repost_count or 0,
+        like_count=view.like_count or 0,
+        quote_count=view.quote_count or 0,
+        reply_parent_uri=parent_uri,
+        reply_root_uri=root_uri,
+        reposted_by=reposted_by,
+        embed_kind=kind,
+        cid=view.cid,
+        langs=list(langs) if langs else None,
+        embed=embed,
+    )
+
+
+def convert_feed_item(item: models.AppBskyFeedDefs.FeedViewPost) -> Post:
+    reason = item.reason
+    by = (
+        convert_author(reason.by)
+        if isinstance(reason, models.AppBskyFeedDefs.ReasonRepost)
+        else None
+    )
+    post = convert_post(item.post, reposted_by=by)
+    if isinstance(reason, models.AppBskyFeedDefs.ReasonRepost):
+        # In a feed, order by when the repost happened.
+        post = post.model_copy(update={"indexed_at": _dt(reason.indexed_at) or post.indexed_at})
+    return post
+
+
+def convert_notification(
+    n: models.AppBskyNotificationListNotifications.Notification,
+) -> Notification:
+    author = convert_author(n.author)
+    text = n.record.text if isinstance(n.record, models.AppBskyFeedPost.Record) else None
+    if n.reason in ("mention", "reply", "quote"):
+        url = post_web_url(n.uri, n.author.handle)
+    elif n.reason_subject and "/app.bsky.feed.post/" in n.reason_subject:
+        url = _web_url(n.reason_subject)
+    else:
+        url = author.url
+    return Notification(
+        type=n.reason,
+        author=author,
+        at=_dt(n.indexed_at),
+        is_read=n.is_read,
+        uri=n.uri,
+        url=url,
+        subject_uri=n.reason_subject,
+        text=untrusted(text),
+    )
+
+
+def convert_profile(p: models.AppBskyActorDefs.ProfileViewDetailed) -> Profile:
+    viewer = p.viewer
+    return Profile(
+        did=p.did,
+        handle=p.handle,
+        url=profile_web_url(p.handle),
+        display_name=untrusted(p.display_name),
+        bio=untrusted(p.description),
+        followers_count=p.followers_count,
+        follows_count=p.follows_count,
+        posts_count=p.posts_count,
+        created_at=_dt(p.created_at),
+        you_follow=bool(viewer and viewer.following),
+        follows_you=bool(viewer and viewer.followed_by),
+        you_block=bool(viewer and viewer.blocking),
+        blocks_you=bool(viewer and viewer.blocked_by),
+        muted=bool(viewer and viewer.muted),
+    )
+
+
+def convert_thread(thread: object) -> ThreadResult:
+    if isinstance(thread, models.AppBskyFeedDefs.NotFoundPost):
+        raise NotFoundError("Post not found (it may have been deleted).")
+    if isinstance(thread, models.AppBskyFeedDefs.BlockedPost):
+        raise NotFoundError("Post is not available: blocked.")
+    if not isinstance(thread, models.AppBskyFeedDefs.ThreadViewPost):
+        raise UpstreamError("Unexpected thread format from Bluesky.")
+
+    parents: list[Post] = []
+    parent = thread.parent
+    while isinstance(parent, models.AppBskyFeedDefs.ThreadViewPost):
+        parents.append(convert_post(parent.post))
+        parent = parent.parent
+    parents.reverse()
+
+    budget = [MAX_THREAD_NODES]
+
+    def node(view: models.AppBskyFeedDefs.ThreadViewPost) -> ThreadNode:
+        budget[0] -= 1
+        replies: list[ThreadNode] = []
+        hidden = 0
+        for reply in view.replies or []:
+            if isinstance(reply, models.AppBskyFeedDefs.ThreadViewPost) and budget[0] > 0:
+                replies.append(node(reply))
+            else:
+                hidden += 1
+        # Replies Bluesky did not return because of the depth limit.
+        hidden += max(0, (view.post.reply_count or 0) - len(view.replies or []))
+        return ThreadNode(post=convert_post(view.post), replies=replies, hidden_replies=hidden)
+
+    return ThreadResult(parents=parents, thread=node(thread))

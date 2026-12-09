@@ -14,15 +14,12 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 
+from bluesky_mcp.refs import is_handle
+
 ENV_PREFIX = "BLUESKY_"
 
 # Bluesky app passwords look like "abcd-efgh-ijkl-mnop".
 _APP_PASSWORD_RE = re.compile(r"^[a-z0-9]{4}(?:-[a-z0-9]{4}){3}$")
-
-# A handle is a domain name (https://atproto.com/specs/handle).
-_HANDLE_RE = re.compile(
-    r"^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-)
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 
@@ -57,7 +54,7 @@ class Settings(BaseModel):
     def _normalize_handle(cls, value: object) -> object:
         if isinstance(value, str):
             value = value.strip().removeprefix("@").lower()
-            if not _HANDLE_RE.fullmatch(value):
+            if not is_handle(value):
                 raise ValueError("must be a domain-style handle such as alice.bsky.social")
         return value
 

@@ -74,7 +74,7 @@ def test_stdout_carries_only_json_rpc() -> None:
         assert msg["jsonrpc"] == "2.0"
         assert "error" not in msg
     assert responses[0]["result"]["serverInfo"]["name"] == "bluesky-mcp"
-    assert responses[1]["result"]["tools"] == []
+    assert len(responses[1]["result"]["tools"]) == 6
 
     # Logs went to stderr as JSON, and never contain the password.
     log_lines = [json.loads(line) for line in stderr.splitlines() if line.strip()]
@@ -110,4 +110,4 @@ async def test_sdk_client_over_stdio(mode: str) -> None:
     params = StdioServerParameters(command=sys.executable, args=["-m", "bluesky_mcp"], env=_env())
     async with Client(params, mode=mode) as client:
         tools = await client.list_tools()
-    assert tools.tools == []
+    assert "get_profile" in {t.name for t in tools.tools}
