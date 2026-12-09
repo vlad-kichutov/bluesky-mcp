@@ -18,7 +18,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol, TypeVar
 
-from atproto import AsyncClient, models
+from atproto import AsyncClient, client_utils, models
 from atproto.exceptions import (
     AtProtocolError,
     BadRequestError,
@@ -33,18 +33,23 @@ from atproto.exceptions import (
 from pydantic import SecretStr
 
 from bluesky_mcp.models import (
+    ActorInfo,
     Author,
+    DraftPost,
     Embed,
     EmbedKind,
+    Facet,
     Link,
     Me,
     Notification,
     NotificationsResult,
     Post,
+    PostInfo,
     PostsResult,
     Profile,
     QuotedPost,
     SearchResult,
+    StrongRef,
     ThreadNode,
     ThreadResult,
 )
@@ -127,6 +132,34 @@ class BlueskyClient(Protocol):
         self, actor: str, *, include_replies: bool, limit: int, cursor: str | None
     ) -> PostsResult: ...
 
+    # -- writing --
+
+    async def get_post_info(self, uri: str) -> PostInfo: ...
+
+    async def get_own_post(self, uri: str) -> PostInfo: ...
+
+    async def get_actor_info(self, actor: str) -> ActorInfo: ...
+
+    async def create_post(
+        self,
+        post: DraftPost,
+        *,
+        reply_root: StrongRef | None,
+        reply_parent: StrongRef | None,
+        quote: StrongRef | None,
+        langs: list[str] | None,
+    ) -> StrongRef: ...
+
+    async def like(self, post: StrongRef) -> str: ...
+
+    async def unlike(self, like_uri: str) -> None: ...
+
+    async def follow(self, did: str) -> str: ...
+
+    async def unfollow(self, follow_uri: str) -> None: ...
+
+    async def delete_post(self, uri: str) -> None: ...
+
 
 # --- implementation ---------------------------------------------------------------
 
@@ -150,6 +183,15 @@ def _login_error(exc: AtProtocolError) -> BlueskyError:
     code = _xrpc_error(exc)[0] if isinstance(exc, RequestErrorBase) else ""
     logger.warning("login failed", extra={"error_code": code, "error_type": type(exc).__name__})
     return AuthError(f"Bluesky login failed. {LOGIN_HINT}")
+
+
+def _unreachable(*, write: bool) -> UpstreamError:
+    if write:
+        return UpstreamError(
+            "Bluesky did not answer. The write may or may not have been applied; "
+            "check before retrying."
+        )
+    return UpstreamError("Bluesky is unreachable. Try again later.")
 
 
 async def _close_quietly(client: AsyncClient) -> None:
@@ -227,8 +269,16 @@ class AtprotoBlueskyClient:
                 self._client = await self._login()
             return self._client
 
-    async def _call(self, op: Callable[[AsyncClient], Awaitable[T]]) -> T:
-        """Run an API call with login, rate-limit waits, retries and error mapping."""
+    async def _call(
+        self, op: Callable[[AsyncClient], Awaitable[T]], *, retry_network: bool = True
+    ) -> T:
+        """Run an API call with login, rate-limit waits, retries and error mapping.
+
+        Writes pass ``retry_network=False``: after a network error we cannot tell
+        whether Bluesky applied the write, and repeating it could post twice.
+        Rate-limit (429) and auth (401) failures are never applied, so those are
+        retried for writes too.
+        """
         client = await self._session()
         attempt = 0
         relogged = False
@@ -245,8 +295,8 @@ class AtprotoBlueskyClient:
                 logger.info("rate limited, waiting", extra={"seconds": round(wait, 1)})
                 await self._sleep(wait)
             except (NetworkError, InvokeTimeoutError):
-                if attempt >= self._retries:
-                    raise UpstreamError("Bluesky is unreachable. Try again later.") from None
+                if not retry_network or attempt >= self._retries:
+                    raise _unreachable(write=not retry_network) from None
                 await self._sleep(0.5 * 2**attempt)
             except (UnauthorizedError, TokenRefreshError, LoginRequiredError):
                 if relogged:
@@ -367,6 +417,138 @@ class AtprotoBlueskyClient:
             items=[convert_feed_item(item) for item in response.feed], next_cursor=response.cursor
         )
 
+    # -- writing --
+
+    async def get_post_info(self, uri: str) -> PostInfo:
+        response = await self._call(lambda c: c.get_posts([uri]))
+        if not response.posts:
+            raise NotFoundError(
+                "Post not found: it may have been deleted, or it was published a few "
+                "seconds ago and is not indexed yet."
+            )
+        return convert_post_info(response.posts[0])
+
+    async def get_own_post(self, uri: str) -> PostInfo:
+        """One of the user's posts, read from their own repository.
+
+        Unlike ``get_post_info`` (the AppView index, which lags a few seconds),
+        this sees a post right after it is published and right after it is gone.
+        """
+        me = await self.me()
+        repo, _, rkey = uri.removeprefix("at://").partition("/app.bsky.feed.post/")
+        if repo != me.did or not rkey:
+            raise NotFoundError("Not one of your posts.")
+        response = await self._call(lambda c: c.get_post(rkey, profile_identify=me.did))
+        value = response.value
+        return PostInfo(
+            uri=response.uri,
+            cid=response.cid or "",
+            url=post_web_url(response.uri, me.handle),
+            author_did=me.did,
+            author_handle=me.handle,
+            text=untrusted(value.text),
+        )
+
+    async def get_actor_info(self, actor: str) -> ActorInfo:
+        p = await self._call(lambda c: c.get_profile(actor))
+        return ActorInfo(
+            did=p.did, handle=p.handle, my_follow_uri=p.viewer.following if p.viewer else None
+        )
+
+    async def create_post(
+        self,
+        post: DraftPost,
+        *,
+        reply_root: StrongRef | None,
+        reply_parent: StrongRef | None,
+        quote: StrongRef | None,
+        langs: list[str] | None,
+    ) -> StrongRef:
+        reply_to = None
+        if reply_parent is not None:
+            reply_to = models.AppBskyFeedPost.ReplyRef(
+                parent=_strong_ref(reply_parent), root=_strong_ref(reply_root or reply_parent)
+            )
+        embed = models.AppBskyEmbedRecord.Main(record=_strong_ref(quote)) if quote else None
+        facets = [_atproto_facet(f) for f in post.facets] or None
+        response = await self._call(
+            lambda c: c.send_post(
+                post.text, reply_to=reply_to, embed=embed, langs=langs, facets=facets
+            ),
+            retry_network=False,
+        )
+        return StrongRef(uri=response.uri, cid=response.cid)
+
+    async def like(self, post: StrongRef) -> str:
+        response = await self._call(lambda c: c.like(post.uri, post.cid), retry_network=False)
+        return response.uri
+
+    async def unlike(self, like_uri: str) -> None:
+        await self._call(lambda c: c.unlike(like_uri))
+
+    async def follow(self, did: str) -> str:
+        response = await self._call(lambda c: c.follow(did), retry_network=False)
+        return response.uri
+
+    async def unfollow(self, follow_uri: str) -> None:
+        await self._call(lambda c: c.unfollow(follow_uri))
+
+    async def delete_post(self, uri: str) -> None:
+        await self._call(lambda c: c.delete_post(uri))
+
+
+# --- facets -------------------------------------------------------------------------
+
+
+def detect_facets(text: str) -> list[Facet]:
+    """Links, hashtags and mentions in ``text``, with UTF-8 byte offsets.
+
+    Mentions carry the handle as ``value``; the caller resolves it to a DID.
+    """
+    raw = text.encode("utf-8")
+
+    def facet(kind: str, start: int, end: int, value: str) -> Facet:
+        covered = raw[start:end].decode("utf-8", errors="replace")
+        return Facet.model_validate(
+            {"type": kind, "byte_start": start, "byte_end": end, "text": covered, "value": value}
+        )
+
+    found: list[Facet] = []
+    for f in client_utils.detect_facets(text):
+        start, end = f.index.byte_start, f.index.byte_end
+        for feature in f.features:
+            if isinstance(feature, models.AppBskyRichtextFacet.Link):
+                found.append(facet("link", start, end, feature.uri))
+            elif isinstance(feature, models.AppBskyRichtextFacet.Tag):
+                found.append(facet("tag", start, end, feature.tag))
+    found.extend(
+        facet("mention", m.byte_start, m.byte_end, m.handle)
+        for m in client_utils.detect_mentions(text)
+    )
+    return sorted(found, key=lambda f: f.byte_start)
+
+
+def _atproto_facet(f: Facet) -> models.AppBskyRichtextFacet.Main:
+    feature: (
+        models.AppBskyRichtextFacet.Link
+        | models.AppBskyRichtextFacet.Mention
+        | models.AppBskyRichtextFacet.Tag
+    )
+    if f.type == "link":
+        feature = models.AppBskyRichtextFacet.Link(uri=f.value)
+    elif f.type == "mention":
+        feature = models.AppBskyRichtextFacet.Mention(did=f.value)
+    else:
+        feature = models.AppBskyRichtextFacet.Tag(tag=f.value)
+    return models.AppBskyRichtextFacet.Main(
+        index=models.AppBskyRichtextFacet.ByteSlice(byte_start=f.byte_start, byte_end=f.byte_end),
+        features=[feature],
+    )
+
+
+def _strong_ref(ref: StrongRef) -> models.ComAtprotoRepoStrongRef.Main:
+    return models.ComAtprotoRepoStrongRef.Main(uri=ref.uri, cid=ref.cid)
+
 
 # --- conversion: atproto models -> our models -------------------------------------
 
@@ -434,7 +616,7 @@ def _convert_media(media: object) -> tuple[EmbedKind | None, Embed]:
     if isinstance(media, models.AppBskyEmbedExternal.View):
         ext = media.external
         link = Link(
-            url=safe_url(ext.uri),
+            url=untrusted(safe_url(ext.uri)),
             title=untrusted(ext.title),
             description=untrusted(ext.description),
         )
@@ -521,6 +703,24 @@ def convert_notification(
         url=url,
         subject_uri=n.reason_subject,
         text=untrusted(text),
+    )
+
+
+def convert_post_info(view: models.AppBskyFeedDefs.PostView) -> PostInfo:
+    record = view.record
+    text = record.text if isinstance(record, models.AppBskyFeedPost.Record) else None
+    root = None
+    if isinstance(record, models.AppBskyFeedPost.Record) and record.reply is not None:
+        root = StrongRef(uri=record.reply.root.uri, cid=record.reply.root.cid)
+    return PostInfo(
+        uri=view.uri,
+        cid=view.cid,
+        url=post_web_url(view.uri, view.author.handle),
+        author_did=view.author.did,
+        author_handle=view.author.handle,
+        text=untrusted(text),
+        root=root,
+        my_like_uri=view.viewer.like if view.viewer else None,
     )
 
 

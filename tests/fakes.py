@@ -6,18 +6,22 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, TypeVar
 
-from bluesky_mcp.bluesky import NotFoundError
+from bluesky_mcp.bluesky import NotFoundError, UpstreamError
 from bluesky_mcp.models import (
+    ActorInfo,
     Author,
+    DraftPost,
     Embed,
     Link,
     Me,
     Notification,
     NotificationsResult,
     Post,
+    PostInfo,
     PostsResult,
     Profile,
     SearchResult,
+    StrongRef,
     ThreadNode,
     ThreadResult,
 )
@@ -62,7 +66,7 @@ def post(
         embed_kind="link",
         cid=f"cid-{rkey}",
         langs=["en"],
-        embed=Embed(link=Link(url="https://example.com", title=untrusted("Example"))),
+        embed=Embed(link=Link(url=untrusted("https://example.com"), title=untrusted("Example"))),
     )
 
 
@@ -120,6 +124,14 @@ class FakeBluesky:
     profiles: dict[str, Profile] = field(default_factory=dict[str, Profile])
     author_feeds: dict[str, list[Post]] = field(default_factory=dict[str, list[Post]])
     handles: dict[str, str] = field(default_factory=dict[str, str])
+    post_infos: dict[str, PostInfo] = field(default_factory=dict[str, PostInfo])
+    actor_infos: dict[str, ActorInfo] = field(default_factory=dict[str, ActorInfo])
+    created: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    """Posts written by create_post, with their reply and quote refs."""
+    fail_create_at: int | None = None
+    """Make the n-th create_post call (0-based) fail, to test partial threads."""
+    write_error: Exception | None = None
+    """Raised by every write method (not by reads)."""
     timeline_page_cap: int | None = None
     """Return at most this many timeline items per page, like a sparse AppView page."""
     error: Exception | None = None
@@ -197,6 +209,76 @@ class FakeBluesky:
         page, next_cursor = _paginate(items, limit, cursor)
         return PostsResult(items=page, next_cursor=next_cursor)
 
+    # -- writing --
+
+    def _write(self, name: str, **kwargs: Any) -> None:
+        self._record(name, **kwargs)
+        if self.write_error is not None:
+            raise self.write_error
+
+    async def get_post_info(self, uri: str) -> PostInfo:
+        self._record("get_post_info", uri=uri)
+        if uri in self.post_infos:
+            return self.post_infos[uri]
+        raise NotFoundError("Post not found (it may have been deleted).")
+
+    async def get_own_post(self, uri: str) -> PostInfo:
+        self._record("get_own_post", uri=uri)
+        if uri in self.post_infos and self.post_infos[uri].author_did == ME.did:
+            return self.post_infos[uri]
+        raise NotFoundError("Could not locate record.")
+
+    async def get_actor_info(self, actor: str) -> ActorInfo:
+        self._record("get_actor_info", actor=actor)
+        for a in self.actor_infos.values():
+            if actor in (a.did, a.handle):
+                return a
+        raise NotFoundError("Profile not found.")
+
+    async def create_post(
+        self,
+        post: DraftPost,
+        *,
+        reply_root: StrongRef | None,
+        reply_parent: StrongRef | None,
+        quote: StrongRef | None,
+        langs: list[str] | None,
+    ) -> StrongRef:
+        n = len(self.created)
+        if self.fail_create_at == n:
+            self._record("create_post", text=post.text)
+            raise UpstreamError("Bluesky did not answer.")
+        self._write("create_post", text=post.text)
+        ref = StrongRef(uri=f"at://{ME.did}/app.bsky.feed.post/new{n}", cid=f"c{n}")
+        self.created.append(
+            {
+                "ref": ref,
+                "post": post,
+                "reply_root": reply_root,
+                "reply_parent": reply_parent,
+                "quote": quote,
+                "langs": langs,
+            }
+        )
+        return ref
+
+    async def like(self, post: StrongRef) -> str:
+        self._write("like", uri=post.uri, cid=post.cid)
+        return f"at://{ME.did}/app.bsky.feed.like/l1"
+
+    async def unlike(self, like_uri: str) -> None:
+        self._write("unlike", like_uri=like_uri)
+
+    async def follow(self, did: str) -> str:
+        self._write("follow", did=did)
+        return f"at://{ME.did}/app.bsky.graph.follow/f1"
+
+    async def unfollow(self, follow_uri: str) -> None:
+        self._write("unfollow", follow_uri=follow_uri)
+
+    async def delete_post(self, uri: str) -> None:
+        self._write("delete_post", uri=uri)
+
 
 def thread_with_replies(
     root: Post, replies: list[Post], parents: list[Post] | None = None
@@ -204,4 +286,33 @@ def thread_with_replies(
     return ThreadResult(
         parents=parents or [],
         thread=ThreadNode(post=root, replies=[ThreadNode(post=r) for r in replies]),
+    )
+
+
+def post_info(
+    rkey: str,
+    by: str = "bob",
+    text: str = "a post",
+    *,
+    liked: bool = False,
+    root: StrongRef | None = None,
+) -> PostInfo:
+    uri = f"at://did:plc:{by}/app.bsky.feed.post/{rkey}"
+    return PostInfo(
+        uri=uri,
+        cid=f"cid-{rkey}",
+        url=f"https://bsky.app/profile/{by}.bsky.social/post/{rkey}",
+        author_did=f"did:plc:{by}",
+        author_handle=f"{by}.bsky.social",
+        text=untrusted(text),
+        root=root,
+        my_like_uri=f"at://{ME.did}/app.bsky.feed.like/old" if liked else None,
+    )
+
+
+def actor_info(name: str, *, following: bool = False) -> ActorInfo:
+    return ActorInfo(
+        did=f"did:plc:{name}",
+        handle=f"{name}.bsky.social",
+        my_follow_uri=f"at://{ME.did}/app.bsky.graph.follow/old" if following else None,
     )

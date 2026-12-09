@@ -27,7 +27,11 @@ def main() -> None:
         sys.exit(EXIT_CONFIG_ERROR)
 
     configure_logging(settings.log_level, secrets=[settings.app_password.get_secret_value()])
-    server = build_server(settings)
+    try:
+        server = build_server(settings)
+    except ConfigError as exc:
+        logger.error("invalid configuration", extra={"reason": str(exc)})  # noqa: TRY400
+        sys.exit(EXIT_CONFIG_ERROR)
     logger.info(
         "starting",
         extra={"version": __version__, "mode": settings.mode.value, "transport": "stdio"},

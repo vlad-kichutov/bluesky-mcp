@@ -27,7 +27,7 @@ npx @modelcontextprotocol/inspector uv run --env-file .env bluesky-mcp
 ## Stack
 
 - Python 3.11+, managed by uv. `uv.lock` is committed.
-- `mcp~=2.3` (official SDK), `pydantic` v2, `atproto==0.0.75`; from M2: `regex` (grapheme counting).
+- `mcp~=2.3` (official SDK), `pydantic` v2, `atproto==0.0.75`, `regex` (grapheme counting).
 - Dev: ruff, pyright (strict), pytest, pytest-asyncio, coverage.
 
 ## MCP SDK 2.x: most tutorials online are outdated
@@ -65,11 +65,13 @@ npx @modelcontextprotocol/inspector uv run --env-file .env bluesky-mcp
 
 ## Architecture rules
 
-- Layout: `bluesky.py` (client layer, only atproto importer) → `models.py` (output models) → `tools/` (tools) → `render.py` (text output); `refs.py` and `params.py` normalize input; `untrusted.py` cleans and marks third-party text.
+- Layout: `bluesky.py` (client layer, only atproto importer) → `models.py` (output models) → `tools/` (tools) → `render.py` (text output); `refs.py` and `params.py` normalize input; `untrusted.py` cleans and marks third-party text; `compose.py` counts graphemes and splits threads; `safety.py` holds the preview store, write budget and audit log.
 
 - `src/bluesky_mcp/` layout. All atproto calls live behind a client interface (Protocol) in one module. Tools never import `atproto` directly. Unit tests use a fake client.
 - Third-party text goes into explicitly marked untrusted fields, with zero-width and bidi control characters stripped.
 - Config comes from `BLUESKY_*` env vars only (see README). Secrets are never tool arguments, never logged, and never written to disk.
 - Enforce all write safety on the server side: modes, `preview_id` binding, write budget and audit log. Tool annotations are only hints to the client.
 - Unit tests make no network calls. Live tests run only with `--run-live`.
+- Write tools never trust the AppView index for the user's own posts right after a write: it lags a few seconds. Read own records from the repository (`get_own_post`).
+- Elicitation resolvers run before the tool body and may run again on each round; keep them side-effect free and let the tool body re-check everything.
 - Before adding a dependency, ask the maintainer.

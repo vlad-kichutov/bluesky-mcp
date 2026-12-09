@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -111,3 +112,20 @@ async def test_sdk_client_over_stdio(mode: str) -> None:
     async with Client(params, mode=mode) as client:
         tools = await client.list_tools()
     assert "get_profile" in {t.name for t in tools.tools}
+
+
+def test_unwritable_audit_log_exits_cleanly(tmp_path: Path) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+    result = subprocess.run(
+        _cmd(),
+        input="",
+        capture_output=True,
+        env=_env(BLUESKY_MODE="write", BLUESKY_AUDIT_LOG=str(blocker / "audit.jsonl")),
+        text=True,
+        timeout=TIMEOUT,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "BLUESKY_AUDIT_LOG: cannot write" in result.stderr

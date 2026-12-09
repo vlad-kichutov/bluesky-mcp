@@ -10,8 +10,12 @@ All tests share one event loop and one client, so the whole module logs in once
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -20,7 +24,8 @@ from mcp import Client
 from mcp.types import CallToolResult, TextContent
 
 from bluesky_mcp.bluesky import AtprotoBlueskyClient
-from bluesky_mcp.config import ConfigError, Settings, load_settings
+from bluesky_mcp.config import ConfigError, Mode, Settings, load_settings
+from bluesky_mcp.safety import AuditLog, PreviewStore, WriteBudget, WriteSafety
 from bluesky_mcp.server import build_server
 
 pytestmark = [pytest.mark.live, pytest.mark.asyncio(loop_scope="module")]
@@ -93,3 +98,59 @@ async def test_public_profile_with_posts(
     )
     assert result.structured_content is not None
     assert result.structured_content["profile"]["handle"] == "bsky.app"
+
+
+async def eventually(mcp: Client, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Call ``tool`` until it succeeds and changes something, for up to ~15 seconds."""
+    data: dict[str, Any] = {}
+    for _ in range(15):
+        result = await mcp.call_tool(tool, args)
+        if not result.is_error and result.structured_content is not None:
+            data = result.structured_content
+            if data["changed"]:
+                return data
+        await asyncio.sleep(1)
+    return data
+
+
+async def test_write_round_trip(
+    live_settings: Settings, live_client: AtprotoBlueskyClient, tmp_path: Path
+) -> None:
+    """Post, like, unlike and delete on the TEST account, cleaning up after itself."""
+    settings = live_settings.model_copy(update={"mode": Mode.FULL, "require_confirmation": False})
+    safety = WriteSafety(
+        previews=PreviewStore(),
+        budget=WriteBudget(10),
+        audit=AuditLog(tmp_path / "audit.jsonl"),
+    )
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    text = f"bluesky-mcp live test {stamp} https://github.com #mcp (will be deleted)"
+    server = build_server(settings, client=live_client, safety=safety)
+    async with Client(server) as mcp:
+        preview = await mcp.call_tool("prepare_post", {"text": text})
+        assert not preview.is_error, preview.content
+        assert preview.structured_content is not None
+        facets = preview.structured_content["parts"][0]["facets"]
+        assert {f["type"] for f in facets} == {"link", "tag"}
+
+        published = await mcp.call_tool(
+            "publish_post", {"preview_id": preview.structured_content["preview_id"]}
+        )
+        assert not published.is_error, published.content
+        assert published.structured_content is not None
+        url = published.structured_content["posts"][0]["url"]
+        try:
+            # The AppView indexes new records a few seconds after they are written.
+            liked = await eventually(mcp, "like_post", {"post": url})
+            assert liked["changed"] is True
+            unliked = await eventually(mcp, "unlike_post", {"post": url})
+            assert unliked["changed"] is True
+        finally:
+            deleted = await mcp.call_tool("delete_post", {"post": url})
+            assert not deleted.is_error, deleted.content
+    results = [
+        json.loads(line)["result"] for line in (tmp_path / "audit.jsonl").read_text().splitlines()
+    ]
+    # publish, like, unlike, delete; "error" entries are retries while indexing.
+    assert results.count("ok") == 4
+    assert set(results) <= {"ok", "error"}

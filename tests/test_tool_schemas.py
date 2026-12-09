@@ -15,16 +15,20 @@ from typing import Any
 
 from mcp import Client
 
-from bluesky_mcp.config import Settings
+from bluesky_mcp.config import Mode, Settings
 from bluesky_mcp.server import build_server
 from tests.fakes import FakeBluesky
 
 SNAPSHOT = Path(__file__).parent / "snapshots" / "tools.json"
 NAME_RE = re.compile(r"^[a-z]+(_[a-z]+)+$")
+WRITES = {"publish_post", "like_post", "unlike_post", "follow_user", "unfollow_user", "delete_post"}
+DESTRUCTIVE = {"unlike_post", "unfollow_user", "delete_post"}
 
 
 async def _tools(settings: Settings) -> list[dict[str, Any]]:
-    async with Client(build_server(settings, client=FakeBluesky())) as client:
+    """All tools: the full mode is a superset of the others."""
+    full = settings.model_copy(update={"mode": Mode.FULL})
+    async with Client(build_server(full, client=FakeBluesky())) as client:
         result = await client.list_tools()
     return [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in result.tools]
 
@@ -48,8 +52,15 @@ async def test_tool_conventions(settings: Settings) -> None:
         description = tool.get("description", "")
         assert description and "\n" not in description, f"{name}: one-line description"
         annotations = tool["annotations"]
-        assert annotations["readOnlyHint"] is True, name
         assert annotations["openWorldHint"] is True, name
+        if name in WRITES:
+            assert annotations["readOnlyHint"] is False, name
+            assert "destructiveHint" in annotations, name
+            assert "idempotentHint" in annotations, name
+            assert tool["_meta"]["anthropic/requiresUserInteraction"] is True, name
+        else:
+            assert annotations["readOnlyHint"] is True, name
+            assert "_meta" not in tool, name
         assert "outputSchema" in tool, f"{name}: structured output"
         for param, schema in tool["inputSchema"]["properties"].items():
             assert schema.get("description"), f"{name}.{param}: missing description"
@@ -62,8 +73,22 @@ async def test_untrusted_fields_are_marked_in_output_schemas(settings: Settings)
             assert defs["Untrusted"]["x-untrusted"] is True
         text = json.dumps(tool["outputSchema"])
         # Third-party text fields must reference the Untrusted type, never plain strings.
-        for field in ("display_name", "bio", "text", "title", "description", "video_alt"):
+        for field in ("display_name", "bio", "text", "title", "description", "video_alt", "url"):
             for match in re.finditer(
                 rf'"{field}": \{{"anyOf": \[\{{"\$ref": "#/\$defs/(\w+)"', text
             ):
                 assert match.group(1) == "Untrusted", f"{tool['name']}.{field}"
+
+
+async def test_destructive_hints(settings: Settings) -> None:
+    hints = {
+        t["name"]: t["annotations"].get("destructiveHint")
+        for t in await _tools(settings)
+        if t["name"] in WRITES
+    }
+    assert {name for name, destructive in hints.items() if destructive} == DESTRUCTIVE
+
+
+async def test_confirmation_parameter_is_not_exposed(settings: Settings) -> None:
+    for tool in await _tools(settings):
+        assert "answer" not in tool["inputSchema"]["properties"], tool["name"]

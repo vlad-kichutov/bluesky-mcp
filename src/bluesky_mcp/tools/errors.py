@@ -19,6 +19,7 @@ from bluesky_mcp.bluesky import (
     UpstreamError,
 )
 from bluesky_mcp.params import InvalidArgumentError
+from bluesky_mcp.safety import WriteRefusedError
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,8 @@ def to_tool_error(exc: Exception) -> ToolError:  # noqa: PLR0911
     match exc:
         case InvalidArgumentError():
             return ToolError(f"Invalid argument: {exc}")
+        case WriteRefusedError():
+            return ToolError(f"Refused: {exc}")
         case NotFoundError():
             return ToolError(f"Not found: {exc} Check the reference and try again.")
         case RateLimitedError():
@@ -44,9 +47,9 @@ def to_tool_error(exc: Exception) -> ToolError:  # noqa: PLR0911
 
 @contextmanager
 def translate_errors() -> Generator[None]:
-    """Turn ``BlueskyError`` and ``InvalidArgumentError`` raised inside into ``ToolError``."""
+    """Turn our known errors raised inside into ``ToolError``; bugs pass through."""
     try:
         yield
-    except (BlueskyError, InvalidArgumentError) as exc:
+    except (BlueskyError, InvalidArgumentError, WriteRefusedError) as exc:
         logger.info("tool error", extra={"error_type": type(exc).__name__})
         raise to_tool_error(exc) from None

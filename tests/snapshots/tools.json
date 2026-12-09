@@ -608,15 +608,14 @@
             "url": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "$ref": "#/$defs/Untrusted"
                 },
                 {
                   "type": "null"
                 }
               ],
               "default": null,
-              "description": "Plain http(s) URL; omitted if it looked unsafe.",
-              "title": "Url"
+              "description": "Plain http(s) URL chosen by the post author; omitted if it looked unsafe."
             }
           },
           "title": "Link",
@@ -1185,15 +1184,14 @@
             "url": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "$ref": "#/$defs/Untrusted"
                 },
                 {
                   "type": "null"
                 }
               ],
               "default": null,
-              "description": "Plain http(s) URL; omitted if it looked unsafe.",
-              "title": "Url"
+              "description": "Plain http(s) URL chosen by the post author; omitted if it looked unsafe."
             }
           },
           "title": "Link",
@@ -1681,15 +1679,14 @@
             "url": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "$ref": "#/$defs/Untrusted"
                 },
                 {
                   "type": "null"
                 }
               ],
               "default": null,
-              "description": "Plain http(s) URL; omitted if it looked unsafe.",
-              "title": "Url"
+              "description": "Plain http(s) URL chosen by the post author; omitted if it looked unsafe."
             }
           },
           "title": "Link",
@@ -2184,15 +2181,14 @@
             "url": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "$ref": "#/$defs/Untrusted"
                 },
                 {
                   "type": "null"
                 }
               ],
               "default": null,
-              "description": "Plain http(s) URL; omitted if it looked unsafe.",
-              "title": "Url"
+              "description": "Plain http(s) URL chosen by the post author; omitted if it looked unsafe."
             }
           },
           "title": "Link",
@@ -2612,5 +2608,797 @@
       "type": "object"
     },
     "title": "Get profile"
+  },
+  {
+    "annotations": {
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Prepare a post, thread, reply or quote and return a preview to show the user; publishes nothing.",
+    "inputSchema": {
+      "properties": {
+        "langs": {
+          "anyOf": [
+            {
+              "items": {
+                "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*$",
+                "type": "string"
+              },
+              "maxItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Post languages, e.g. [\"en\"].",
+          "title": "Langs"
+        },
+        "parts": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Thread posts in order, instead of text, to control the split.",
+          "title": "Parts"
+        },
+        "quote": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Post to quote: bsky.app URL or AT-URI.",
+          "title": "Quote"
+        },
+        "reply_to": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Post to reply to: bsky.app URL or AT-URI.",
+          "title": "Reply To"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 20000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Post text; longer than 300 characters is split into a thread.",
+          "title": "Text"
+        }
+      },
+      "title": "prepare_postArguments",
+      "type": "object"
+    },
+    "name": "prepare_post",
+    "outputSchema": {
+      "$defs": {
+        "Facet": {
+          "description": "A rich-text feature in a post: a clickable link, mention or hashtag.",
+          "properties": {
+            "byte_end": {
+              "description": "UTF-8 byte offset where the feature ends.",
+              "minimum": 0,
+              "title": "Byte End",
+              "type": "integer"
+            },
+            "byte_start": {
+              "description": "UTF-8 byte offset where the feature starts.",
+              "minimum": 0,
+              "title": "Byte Start",
+              "type": "integer"
+            },
+            "text": {
+              "description": "The text the feature covers, e.g. @alice.bsky.social.",
+              "title": "Text",
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "link",
+                "mention",
+                "tag"
+              ],
+              "title": "Type",
+              "type": "string"
+            },
+            "value": {
+              "description": "Link URL, mentioned account DID, or tag without '#'.",
+              "title": "Value",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "byte_start",
+            "byte_end",
+            "text",
+            "value"
+          ],
+          "title": "Facet",
+          "type": "object"
+        },
+        "PreviewPart": {
+          "properties": {
+            "bytes": {
+              "description": "Length in UTF-8 bytes (Bluesky limit: 3000).",
+              "title": "Bytes",
+              "type": "integer"
+            },
+            "facets": {
+              "items": {
+                "$ref": "#/$defs/Facet"
+              },
+              "title": "Facets",
+              "type": "array"
+            },
+            "graphemes": {
+              "description": "Length in graphemes (Bluesky limit: 300).",
+              "title": "Graphemes",
+              "type": "integer"
+            },
+            "text": {
+              "description": "Exact text that will be published.",
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text",
+            "graphemes",
+            "bytes"
+          ],
+          "title": "PreviewPart",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "langs": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Langs"
+        },
+        "parts": {
+          "description": "One entry per post; several make a thread.",
+          "items": {
+            "$ref": "#/$defs/PreviewPart"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "preview_id": {
+          "description": "Pass to publish_post to publish exactly this.",
+          "title": "Preview Id",
+          "type": "string"
+        },
+        "quote": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "bsky.app URL of the quoted post.",
+          "title": "Quote"
+        },
+        "reply_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "bsky.app URL of the post replied to.",
+          "title": "Reply To"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "preview_id",
+        "expires_at",
+        "parts"
+      ],
+      "title": "PostPreview",
+      "type": "object"
+    },
+    "title": "Prepare post"
+  },
+  {
+    "_meta": {
+      "anthropic/requiresUserInteraction": true
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Publish exactly what prepare_post previewed, by its preview_id; asks the user to confirm where supported.",
+    "inputSchema": {
+      "properties": {
+        "preview_id": {
+          "description": "preview_id returned by prepare_post, after the user approved it.",
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Preview Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "preview_id"
+      ],
+      "title": "publish_postArguments",
+      "type": "object"
+    },
+    "name": "publish_post",
+    "outputSchema": {
+      "$defs": {
+        "PublishedPost": {
+          "properties": {
+            "uri": {
+              "title": "Uri",
+              "type": "string"
+            },
+            "url": {
+              "title": "Url",
+              "type": "string"
+            }
+          },
+          "required": [
+            "uri",
+            "url"
+          ],
+          "title": "PublishedPost",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "budget_left": {
+          "description": "Writes left in the current hour.",
+          "title": "Budget Left",
+          "type": "integer"
+        },
+        "posts": {
+          "description": "Published posts, in thread order.",
+          "items": {
+            "$ref": "#/$defs/PublishedPost"
+          },
+          "title": "Posts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "posts",
+        "budget_left"
+      ],
+      "title": "PublishResult",
+      "type": "object"
+    },
+    "title": "Publish post"
+  },
+  {
+    "_meta": {
+      "anthropic/requiresUserInteraction": true
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Like a post; does nothing if you already liked it.",
+    "inputSchema": {
+      "properties": {
+        "post": {
+          "description": "bsky.app post URL or AT-URI.",
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Post",
+          "type": "string"
+        }
+      },
+      "required": [
+        "post"
+      ],
+      "title": "like_postArguments",
+      "type": "object"
+    },
+    "name": "like_post",
+    "outputSchema": {
+      "properties": {
+        "action": {
+          "enum": [
+            "liked",
+            "unliked",
+            "followed",
+            "unfollowed",
+            "deleted"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "budget_left": {
+          "description": "Writes left in the current hour.",
+          "title": "Budget Left",
+          "type": "integer"
+        },
+        "changed": {
+          "description": "False if it was already in this state; nothing written.",
+          "title": "Changed",
+          "type": "boolean"
+        },
+        "record_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "AT-URI of the new like or follow.",
+          "title": "Record Uri"
+        },
+        "target": {
+          "description": "AT-URI of the post or DID of the account.",
+          "title": "Target",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "bsky.app URL of the target.",
+          "title": "Url"
+        }
+      },
+      "required": [
+        "action",
+        "target",
+        "changed",
+        "budget_left"
+      ],
+      "title": "WriteResult",
+      "type": "object"
+    },
+    "title": "Like post"
+  },
+  {
+    "_meta": {
+      "anthropic/requiresUserInteraction": true
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Follow an account; does nothing if you already follow it.",
+    "inputSchema": {
+      "properties": {
+        "actor": {
+          "description": "Handle (alice.bsky.social), DID or bsky.app profile URL.",
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Actor",
+          "type": "string"
+        }
+      },
+      "required": [
+        "actor"
+      ],
+      "title": "follow_userArguments",
+      "type": "object"
+    },
+    "name": "follow_user",
+    "outputSchema": {
+      "properties": {
+        "action": {
+          "enum": [
+            "liked",
+            "unliked",
+            "followed",
+            "unfollowed",
+            "deleted"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "budget_left": {
+          "description": "Writes left in the current hour.",
+          "title": "Budget Left",
+          "type": "integer"
+        },
+        "changed": {
+          "description": "False if it was already in this state; nothing written.",
+          "title": "Changed",
+          "type": "boolean"
+        },
+        "record_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "AT-URI of the new like or follow.",
+          "title": "Record Uri"
+        },
+        "target": {
+          "description": "AT-URI of the post or DID of the account.",
+          "title": "Target",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "bsky.app URL of the target.",
+          "title": "Url"
+        }
+      },
+      "required": [
+        "action",
+        "target",
+        "changed",
+        "budget_left"
+      ],
+      "title": "WriteResult",
+      "type": "object"
+    },
+    "title": "Follow user"
+  },
+  {
+    "_meta": {
+      "anthropic/requiresUserInteraction": true
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Remove your like from a post; does nothing if you have not liked it.",
+    "inputSchema": {
+      "properties": {
+        "post": {
+          "description": "bsky.app post URL or AT-URI.",
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Post",
+          "type": "string"
+        }
+      },
+      "required": [
+        "post"
+      ],
+      "title": "unlike_postArguments",
+      "type": "object"
+    },
+    "name": "unlike_post",
+    "outputSchema": {
+      "properties": {
+        "action": {
+          "enum": [
+            "liked",
+            "unliked",
+            "followed",
+            "unfollowed",
+            "deleted"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "budget_left": {
+          "description": "Writes left in the current hour.",
+          "title": "Budget Left",
+          "type": "integer"
+        },
+        "changed": {
+          "description": "False if it was already in this state; nothing written.",
+          "title": "Changed",
+          "type": "boolean"
+        },
+        "record_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "AT-URI of the new like or follow.",
+          "title": "Record Uri"
+        },
+        "target": {
+          "description": "AT-URI of the post or DID of the account.",
+          "title": "Target",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "bsky.app URL of the target.",
+          "title": "Url"
+        }
+      },
+      "required": [
+        "action",
+        "target",
+        "changed",
+        "budget_left"
+      ],
+      "title": "WriteResult",
+      "type": "object"
+    },
+    "title": "Unlike post"
+  },
+  {
+    "_meta": {
+      "anthropic/requiresUserInteraction": true
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Unfollow an account; does nothing if you do not follow it.",
+    "inputSchema": {
+      "properties": {
+        "actor": {
+          "description": "Handle (alice.bsky.social), DID or bsky.app profile URL.",
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Actor",
+          "type": "string"
+        }
+      },
+      "required": [
+        "actor"
+      ],
+      "title": "unfollow_userArguments",
+      "type": "object"
+    },
+    "name": "unfollow_user",
+    "outputSchema": {
+      "properties": {
+        "action": {
+          "enum": [
+            "liked",
+            "unliked",
+            "followed",
+            "unfollowed",
+            "deleted"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "budget_left": {
+          "description": "Writes left in the current hour.",
+          "title": "Budget Left",
+          "type": "integer"
+        },
+        "changed": {
+          "description": "False if it was already in this state; nothing written.",
+          "title": "Changed",
+          "type": "boolean"
+        },
+        "record_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "AT-URI of the new like or follow.",
+          "title": "Record Uri"
+        },
+        "target": {
+          "description": "AT-URI of the post or DID of the account.",
+          "title": "Target",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "bsky.app URL of the target.",
+          "title": "Url"
+        }
+      },
+      "required": [
+        "action",
+        "target",
+        "changed",
+        "budget_left"
+      ],
+      "title": "WriteResult",
+      "type": "object"
+    },
+    "title": "Unfollow user"
+  },
+  {
+    "_meta": {
+      "anthropic/requiresUserInteraction": true
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Delete one of your own posts permanently; does nothing if it is already gone.",
+    "inputSchema": {
+      "properties": {
+        "post": {
+          "description": "bsky.app post URL or AT-URI.",
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Post",
+          "type": "string"
+        }
+      },
+      "required": [
+        "post"
+      ],
+      "title": "delete_postArguments",
+      "type": "object"
+    },
+    "name": "delete_post",
+    "outputSchema": {
+      "properties": {
+        "action": {
+          "enum": [
+            "liked",
+            "unliked",
+            "followed",
+            "unfollowed",
+            "deleted"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "budget_left": {
+          "description": "Writes left in the current hour.",
+          "title": "Budget Left",
+          "type": "integer"
+        },
+        "changed": {
+          "description": "False if it was already in this state; nothing written.",
+          "title": "Changed",
+          "type": "boolean"
+        },
+        "record_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "AT-URI of the new like or follow.",
+          "title": "Record Uri"
+        },
+        "target": {
+          "description": "AT-URI of the post or DID of the account.",
+          "title": "Target",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "bsky.app URL of the target.",
+          "title": "Url"
+        }
+      },
+      "required": [
+        "action",
+        "target",
+        "changed",
+        "budget_left"
+      ],
+      "title": "WriteResult",
+      "type": "object"
+    },
+    "title": "Delete post"
   }
 ]

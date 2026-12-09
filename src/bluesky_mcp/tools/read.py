@@ -12,8 +12,8 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from mcp.server.mcpserver import MCPServer
-from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel, Field
+from mcp.types import CallToolResult, ToolAnnotations
+from pydantic import Field
 
 from bluesky_mcp import render
 from bluesky_mcp.bluesky import BlueskyClient
@@ -41,7 +41,8 @@ from bluesky_mcp.params import (
     parse_time,
     to_iso,
 )
-from bluesky_mcp.refs import parse_actor, parse_post
+from bluesky_mcp.refs import parse_actor
+from bluesky_mcp.tools.common import resolve_post_uri, tool_result
 from bluesky_mcp.tools.errors import translate_errors
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=True)
@@ -68,13 +69,6 @@ ActorArg = Annotated[
 ]
 
 
-def _result(model: BaseModel, text: str) -> CallToolResult:
-    return CallToolResult(
-        content=[TextContent(type="text", text=text)],
-        structured_content=model.model_dump(mode="json", exclude_none=True),
-    )
-
-
 def _visible(post: Post, verbosity: str) -> Post:
     return post if verbosity == "full" else post.compact()
 
@@ -82,14 +76,6 @@ def _visible(post: Post, verbosity: str) -> Post:
 def _older_than(at: datetime | None, since: datetime | None) -> bool:
     """True only if ``at`` is known and before ``since``; unknown times are kept."""
     return since is not None and at is not None and at < since
-
-
-async def _resolve_post_uri(client: BlueskyClient, value: str) -> str:
-    ref = parse_post(value)
-    if ref.is_resolved:
-        return ref.at_uri()
-    did = await client.resolve_handle(ref.repo)
-    return type(ref)(did, ref.rkey).at_uri()
 
 
 def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # noqa: PLR0915
@@ -121,7 +107,7 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
             result = NotificationsResult(
                 items=items, next_cursor=None if reached_since else page.next_cursor
             )
-            return _result(result, render.notifications(result))
+            return tool_result(result, render.notifications(result))
 
     @server.tool(title="Find unanswered mentions", annotations=READ_ONLY)
     async def find_unanswered_mentions(
@@ -178,7 +164,7 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
             result = UnansweredMentionsResult(
                 items=unanswered[:limit], checked=len(candidates), truncated=truncated
             )
-            return _result(result, render.unanswered(result))
+            return tool_result(result, render.unanswered(result))
 
     @server.tool(title="Get timeline", annotations=READ_ONLY)
     async def get_timeline(
@@ -205,7 +191,7 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
             result = PostsResult(
                 items=[_visible(p, verbosity) for p in items], next_cursor=next_cursor
             )
-            return _result(result, render.posts(result, empty="No posts in the timeline."))
+            return tool_result(result, render.posts(result, empty="No posts in the timeline."))
 
     @server.tool(title="Search posts", annotations=READ_ONLY)
     async def search_posts(
@@ -258,7 +244,7 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
                 cursor=cursor,
             )
             result = page.model_copy(update={"items": [_visible(p, verbosity) for p in page.items]})
-            return _result(result, render.search(result))
+            return tool_result(result, render.search(result))
 
     @server.tool(title="Get thread", annotations=READ_ONLY)
     async def get_thread(
@@ -270,11 +256,11 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
     ) -> Annotated[CallToolResult, ThreadResult]:
         """Read a whole thread: the post, its parent chain and replies, as a compact tree."""
         with translate_errors():
-            uri = await _resolve_post_uri(client, post)
+            uri = await resolve_post_uri(client, post)
             result = await client.get_thread(uri, depth=depth, parent_height=20)
             if verbosity != "full":
                 result = _compact_thread(result)
-            return _result(result, render.thread(result))
+            return tool_result(result, render.thread(result))
 
     @server.tool(title="Get profile", annotations=READ_ONLY)
     async def get_profile(
@@ -297,7 +283,7 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
             result = ProfileResult(
                 profile=profile, recent_posts=[_visible(p, verbosity) for p in posts]
             )
-            return _result(result, render.profile_result(result))
+            return tool_result(result, render.profile_result(result))
 
 
 def _compact_thread(result: ThreadResult) -> ThreadResult:

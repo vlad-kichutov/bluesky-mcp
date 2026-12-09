@@ -237,8 +237,13 @@ async def test_timeline_compact_and_full(mcp: Connect, fake: FakeBluesky) -> Non
 
     full = await call(mcp, "get_timeline", verbosity="full")
     assert full.structured_content is not None
-    assert full.structured_content["items"][0]["embed"]["link"]["url"] == "https://example.com"
-    assert f"link: https://example.com {OPEN_TAG}Example{CLOSE_TAG}" in text_of(full)
+    assert full.structured_content["items"][0]["embed"]["link"]["url"] == {
+        "untrusted": "https://example.com"
+    }
+    assert (
+        f"link: {OPEN_TAG}https://example.com{CLOSE_TAG} {OPEN_TAG}Example{CLOSE_TAG}"
+        in text_of(full)
+    )
     assert "langs: en" in text_of(full)
 
 

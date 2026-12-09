@@ -57,11 +57,15 @@ def _strip_zwj(text: str) -> str:
     return "".join(out)
 
 
-def clean(text: str) -> str:
-    """Remove invisible and control characters, normalize line endings, cap the length."""
+def strip_invisible(text: str) -> str:
+    """Remove invisible and control characters and normalize line endings."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    text = _INVISIBLE_RE.sub("", text)
-    text = _strip_zwj(text)
+    return _strip_zwj(_INVISIBLE_RE.sub("", text))
+
+
+def clean(text: str) -> str:
+    """``strip_invisible`` plus a length cap, for third-party text."""
+    text = strip_invisible(text)
     if len(text) > MAX_LEN:
         text = text[:MAX_LEN] + "…"
     return text
@@ -84,8 +88,9 @@ _SAFE_AT_URI_RE = re.compile(r"^at://[A-Za-z0-9._:%~/-]{1,2040}$")
 def safe_url(value: str | None) -> str | None:
     """A third-party URL, only if it is a plain http(s) URL.
 
-    URLs are shown outside ``<untrusted>`` blocks, so anything that could carry
-    instructions (spaces, angle brackets, quotes, invisible characters) is rejected.
+    Anything that could break out of a field or hide text (spaces, angle
+    brackets, quotes, invisible characters) is rejected; the result is still
+    third-party text and goes into an ``Untrusted`` field.
     """
     if not value:
         return None

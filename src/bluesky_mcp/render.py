@@ -13,16 +13,20 @@ from datetime import datetime
 from bluesky_mcp.models import (
     Author,
     Embed,
+    Facet,
     Notification,
     NotificationsResult,
     Post,
+    PostPreview,
     PostsResult,
     Profile,
     ProfileResult,
+    PublishResult,
     SearchResult,
     ThreadNode,
     ThreadResult,
     UnansweredMentionsResult,
+    WriteResult,
 )
 from bluesky_mcp.untrusted import Untrusted, wrap
 
@@ -50,7 +54,7 @@ def _embed_lines(embed: Embed) -> list[str]:
         lines.append(f"video alt: {_u(embed.video_alt) or '(none)'}")
     if embed.link:
         title = f" {_u(embed.link.title)}" if embed.link.title else ""
-        lines.append(f"link: {embed.link.url or '(unsafe URL omitted)'}{title}")
+        lines.append(f"link: {_u(embed.link.url) or '(unsafe URL omitted)'}{title}")
         if embed.link.description:
             lines.append(f"link description: {_u(embed.link.description)}")
     if embed.quote:
@@ -186,3 +190,67 @@ def profile_result(result: ProfileResult) -> str:
     if result.recent_posts:
         text += "\n\nRecent posts:\n\n" + _posts(result.recent_posts)
     return text
+
+
+# --- writing --------------------------------------------------------------------------
+
+
+def _facet(f: Facet) -> str:
+    if f.type == "mention":
+        return f"{f.text} ({f.value})"
+    return f"#{f.value}" if f.type == "tag" else f.value
+
+
+def draft_parts(texts: list[str]) -> str:
+    """The exact text of each part, as shown to the user for confirmation."""
+    if len(texts) == 1:
+        return texts[0]
+    return "\n\n".join(f"--- post {i}/{len(texts)} ---\n{t}" for i, t in enumerate(texts, 1))
+
+
+def preview(p: PostPreview) -> str:
+    kind = "thread of " + str(len(p.parts)) + " posts" if len(p.parts) > 1 else "post"
+    lines = [f"Preview of a {kind}. Nothing is published yet."]
+    if p.reply_to:
+        lines.append(f"Reply to: {p.reply_to}")
+    if p.quote:
+        lines.append(f"Quotes: {p.quote}")
+    if p.langs:
+        lines.append(f"Languages: {', '.join(p.langs)}")
+    for i, part in enumerate(p.parts, 1):
+        lines.append("")
+        lines.append(f"--- post {i}/{len(p.parts)} ({part.graphemes}/300 characters) ---")
+        lines.append(part.text)
+        if part.facets:
+            lines.append(f"[clickable: {', '.join(_facet(f) for f in part.facets)}]")
+    if p.warnings:
+        lines.append("")
+        lines.append("Warnings:")
+        lines.extend(f"- {w}" for w in p.warnings)
+    lines.append("")
+    lines.append(
+        f"preview_id: {p.preview_id} (valid until {_time(p.expires_at)}). Show this preview "
+        "to the user and call publish_post with this preview_id only after they approve it."
+    )
+    return "\n".join(lines)
+
+
+def published(r: PublishResult) -> str:
+    urls = "\n".join(f"{i}. {p.url}" for i, p in enumerate(r.posts, 1))
+    noun = "post" if len(r.posts) == 1 else f"{len(r.posts)} posts"
+    return f"Published {noun}:\n{urls}\n\nWrites left this hour: {r.budget_left}"
+
+
+_DONE = {
+    "liked": ("Liked", "Already liked; nothing changed."),
+    "unliked": ("Like removed", "Not liked; nothing changed."),
+    "followed": ("Followed", "Already following; nothing changed."),
+    "unfollowed": ("Unfollowed", "Not following; nothing changed."),
+    "deleted": ("Deleted", "Already deleted; nothing changed."),
+}
+
+
+def write_result(r: WriteResult) -> str:
+    done, unchanged = _DONE[r.action]
+    head = f"{done}: {r.url or r.target}" if r.changed else unchanged
+    return f"{head}\nWrites left this hour: {r.budget_left}"

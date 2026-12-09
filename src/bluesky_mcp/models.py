@@ -35,8 +35,9 @@ class Author(_Model):
 class Link(_Model):
     """An external link card attached to a post."""
 
-    url: str | None = Field(
-        default=None, description="Plain http(s) URL; omitted if it looked unsafe."
+    url: Untrusted | None = Field(
+        default=None,
+        description="Plain http(s) URL chosen by the post author; omitted if it looked unsafe.",
     )
     title: Untrusted | None = None
     description: Untrusted | None = None
@@ -188,3 +189,102 @@ class ThreadResult(_Model):
 class ProfileResult(_Model):
     profile: Profile
     recent_posts: list[Post] = Field(default_factory=list[Post])
+
+
+# --- writing ----------------------------------------------------------------------
+
+FacetType = Literal["link", "mention", "tag"]
+
+
+class Facet(_Model):
+    """A rich-text feature in a post: a clickable link, mention or hashtag."""
+
+    type: FacetType
+    byte_start: int = Field(ge=0, description="UTF-8 byte offset where the feature starts.")
+    byte_end: int = Field(ge=0, description="UTF-8 byte offset where the feature ends.")
+    text: str = Field(description="The text the feature covers, e.g. @alice.bsky.social.")
+    value: str = Field(description="Link URL, mentioned account DID, or tag without '#'.")
+
+
+class StrongRef(_Model):
+    """A pointer to one exact version of a record."""
+
+    uri: str
+    cid: str
+
+
+class DraftPost(_Model):
+    """One post ready to be written: final text and its facets."""
+
+    text: str
+    facets: list[Facet] = Field(default_factory=list[Facet])
+
+
+class Draft(_Model):
+    """Everything ``publish_post`` will write. Its hash is the ``preview_id``."""
+
+    parts: list[DraftPost]
+    reply_root: StrongRef | None = None
+    reply_parent: StrongRef | None = None
+    quote: StrongRef | None = None
+    langs: list[str] | None = None
+
+
+class PostInfo(_Model):
+    """What write tools need to know about an existing post."""
+
+    uri: str
+    cid: str
+    url: str
+    author_did: str
+    author_handle: str
+    text: Untrusted | None = None
+    root: StrongRef | None = Field(default=None, description="Thread root if this is a reply.")
+    my_like_uri: str | None = None
+
+
+class ActorInfo(_Model):
+    """What write tools need to know about an account."""
+
+    did: str
+    handle: str
+    my_follow_uri: str | None = None
+
+
+class PreviewPart(_Model):
+    text: str = Field(description="Exact text that will be published.")
+    graphemes: int = Field(description="Length in graphemes (Bluesky limit: 300).")
+    bytes: int = Field(description="Length in UTF-8 bytes (Bluesky limit: 3000).")
+    facets: list[Facet] = Field(default_factory=list[Facet])
+
+
+class PostPreview(_Model):
+    preview_id: str = Field(description="Pass to publish_post to publish exactly this.")
+    expires_at: datetime
+    parts: list[PreviewPart] = Field(description="One entry per post; several make a thread.")
+    reply_to: str | None = Field(default=None, description="bsky.app URL of the post replied to.")
+    quote: str | None = Field(default=None, description="bsky.app URL of the quoted post.")
+    langs: list[str] | None = None
+    warnings: list[str] = Field(default_factory=list[str])
+
+
+class PublishedPost(_Model):
+    uri: str
+    url: str
+
+
+class PublishResult(_Model):
+    posts: list[PublishedPost] = Field(description="Published posts, in thread order.")
+    budget_left: int = Field(description="Writes left in the current hour.")
+
+
+WriteAction = Literal["liked", "unliked", "followed", "unfollowed", "deleted"]
+
+
+class WriteResult(_Model):
+    action: WriteAction
+    target: str = Field(description="AT-URI of the post or DID of the account.")
+    url: str | None = Field(default=None, description="bsky.app URL of the target.")
+    changed: bool = Field(description="False if it was already in this state; nothing written.")
+    record_uri: str | None = Field(default=None, description="AT-URI of the new like or follow.")
+    budget_left: int = Field(description="Writes left in the current hour.")
