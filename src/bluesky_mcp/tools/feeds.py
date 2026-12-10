@@ -58,7 +58,7 @@ def register_feed_tools(  # noqa: PLR0915
             uri = await resolve_record_uri(client, feed, FEED)
             page = await client.get_feed(uri, limit=limit, cursor=cursor)
             result = page.model_copy(update={"items": [visible(p, verbosity) for p in page.items]})
-            return tool_result(result, render.posts(result, empty="No posts in this feed."))
+            return tool_result(result, lambda r: render.posts(r, empty="No posts in this feed."))
 
     @server.tool(title="Search feeds", annotations=READ_ONLY)
     async def search_feeds(
@@ -72,14 +72,14 @@ def register_feed_tools(  # noqa: PLR0915
         """Find custom feeds by topic; without a query, list popular feeds."""
         with translate_errors():
             result = await client.search_feeds(query or None, limit=limit, cursor=cursor)
-            return tool_result(result, render.feeds(result, empty="No feeds found."))
+            return tool_result(result, lambda r: render.feeds(r, empty="No feeds found."))
 
     @server.tool(title="Get saved feeds", annotations=READ_ONLY)
     async def get_saved_feeds() -> Annotated[CallToolResult, FeedsResult]:
         """List the custom feeds you saved or pinned in Bluesky."""
         with translate_errors():
             result = await client.get_saved_feeds()
-            return tool_result(result, render.feeds(result, empty="You have no saved feeds."))
+            return tool_result(result, lambda r: render.feeds(r, empty="You have no saved feeds."))
 
     @server.tool(title="Get trending topics", annotations=READ_ONLY)
     async def get_trending_topics(
@@ -90,7 +90,7 @@ def register_feed_tools(  # noqa: PLR0915
         """List the topics trending on Bluesky right now."""
         with translate_errors():
             result = await client.get_trends(limit=limit)
-            return tool_result(result, render.trends(result))
+            return tool_result(result, render.trends)
 
     @server.tool(title="Get bookmarks", annotations=READ_ONLY)
     async def get_bookmarks(
@@ -102,7 +102,7 @@ def register_feed_tools(  # noqa: PLR0915
         with translate_errors():
             page = await client.get_bookmarks(limit=limit, cursor=cursor)
             result = page.model_copy(update={"items": [visible(p, verbosity) for p in page.items]})
-            return tool_result(result, render.posts(result, empty="You have no bookmarks."))
+            return tool_result(result, lambda r: render.posts(r, empty="You have no bookmarks."))
 
     if kit is None:
         return

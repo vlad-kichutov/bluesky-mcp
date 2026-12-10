@@ -154,7 +154,7 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
             result = NotificationsResult(
                 items=items, next_cursor=None if reached_since else page.next_cursor
             )
-            return tool_result(result, render.notifications(result))
+            return tool_result(result, render.notifications)
 
     @server.tool(title="Find unanswered mentions", annotations=READ_ONLY)
     async def find_unanswered_mentions(
@@ -180,7 +180,7 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
             result = UnansweredMentionsResult(
                 items=unanswered[:limit], checked=len(candidates), truncated=truncated
             )
-            return tool_result(result, render.unanswered(result))
+            return tool_result(result, render.unanswered)
 
     @server.tool(title="Get timeline", annotations=READ_ONLY)
     async def get_timeline(
@@ -207,7 +207,7 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
             result = PostsResult(
                 items=[visible(p, verbosity) for p in items], next_cursor=next_cursor
             )
-            return tool_result(result, render.posts(result, empty="No posts in the timeline."))
+            return tool_result(result, lambda r: render.posts(r, empty="No posts in the timeline."))
 
     @server.tool(title="Search posts", annotations=READ_ONLY)
     async def search_posts(
@@ -260,7 +260,7 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
                 cursor=cursor,
             )
             result = page.model_copy(update={"items": [visible(p, verbosity) for p in page.items]})
-            return tool_result(result, render.search(result))
+            return tool_result(result, render.search)
 
     @server.tool(title="Get thread", annotations=READ_ONLY)
     async def get_thread(
@@ -276,7 +276,7 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
             result = await client.get_thread(uri, depth=depth, parent_height=20)
             if verbosity != "full":
                 result = _compact_thread(result)
-            return tool_result(result, render.thread(result))
+            return tool_result(result, render.thread)
 
     @server.tool(title="Get profile", annotations=READ_ONLY)
     async def get_profile(
@@ -299,7 +299,7 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
             result = ProfileResult(
                 profile=profile, recent_posts=[visible(p, verbosity) for p in posts]
             )
-            return tool_result(result, render.profile_result(result))
+            return tool_result(result, render.profile_result)
 
 
 def _compact_thread(result: ThreadResult) -> ThreadResult:

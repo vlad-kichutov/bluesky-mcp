@@ -202,6 +202,7 @@ All configuration comes from environment variables. Secrets are never tool argum
 | `BLUESKY_LOG_LEVEL` | no | `INFO` | Logs are JSON lines on stderr. |
 | `BLUESKY_MEDIA_DIR` | no | | Absolute path to the only folder images and videos may be attached from. Unset: attachments are off. |
 | `BLUESKY_REQUIRE_ALT` | no | `true` | Refuse images and videos without alt text. |
+| `BLUESKY_MAX_RESPONSE_KB` | no | `48` | Largest read result, 8 to 1024. A bigger one loses items from the end and says "showing N of M"; previews are never cut. |
 
 ## Tool-selection eval
 

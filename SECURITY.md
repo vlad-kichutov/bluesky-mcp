@@ -64,7 +64,9 @@ All of these are enforced by the server. Tool annotations (`readOnlyHint`,
    under NFKC normalization, in linear time. Fields the author writes into a record
    (language tags, reply and quote URIs) are dropped unless they have the right
    shape, and fields without a lexicon length limit (alt text, link cards) are
-   capped. The server instructions tell the model to treat such content as data. A
+   capped, and so is a whole read result (`BLUESKY_MAX_RESPONSE_KB`, 48 KB by
+   default), which then says how much it left out. The server instructions tell
+   the model to treat such content as data. A
    corpus of injection payloads is tested against every place third-party text
    appears (`tests/test_injection.py`). Text the model asks to publish is cleaned
    of invisible characters too, so hidden instructions cannot be posted onward.
@@ -137,7 +139,5 @@ commit, modes, the budget and the client's own tool-permission prompt.
   2026-07-28, a handle that changes owner between the question and the action
   could make `unfollow_user` or `unlike_post` act on another target than the one
   shown. Newer protocol versions re-ask in that case.
-- **Volume is capped per field, not per response.** Fifty posts with long alt
-  texts still make a large response; clients cap tool output on their side.
 - **Cleaning is not detection.** Removing invisible characters and marking text
   as untrusted reduces risk; it does not make a model immune to persuasion.

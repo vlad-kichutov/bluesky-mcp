@@ -208,7 +208,7 @@ class WriteKit:
             record_uri=record_uri,
             budget_left=self.safety.budget.remaining(),
         )
-        return tool_result(result, render.write_result(result))
+        return tool_result(result, render.write_result, cap=False)
 
     @staticmethod
     async def lookup(fn: Callable[[], Awaitable[T]]) -> T | None:

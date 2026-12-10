@@ -65,7 +65,7 @@ def register_social_tools(  # noqa: PLR0915
         with translate_errors():
             did = await resolve_actor_did(client, actor)
             result = await client.get_follow_list(did, which=which, limit=limit, cursor=cursor)
-            return tool_result(result, render.accounts(result))
+            return tool_result(result, render.accounts)
 
     @server.tool(title="Get post engagement", annotations=READ_ONLY)
     async def get_post_engagement(
@@ -97,7 +97,7 @@ def register_social_tools(  # noqa: PLR0915
                     accounts=accounts.items,
                     next_cursor=accounts.next_cursor,
                 )
-            return tool_result(result, render.engagement(result))
+            return tool_result(result, render.engagement)
 
     @server.tool(title="Search users", annotations=READ_ONLY)
     async def search_users(
@@ -111,7 +111,7 @@ def register_social_tools(  # noqa: PLR0915
         """Search accounts by name, handle or bio."""
         with translate_errors():
             result = await client.search_users(query, limit=limit, cursor=cursor)
-            return tool_result(result, render.accounts(result, empty="No accounts found."))
+            return tool_result(result, lambda r: render.accounts(r, empty="No accounts found."))
 
     @server.tool(title="Get suggested users", annotations=READ_ONLY)
     async def get_suggested_users(
@@ -130,7 +130,7 @@ def register_social_tools(  # noqa: PLR0915
         with translate_errors():
             did = await resolve_actor_did(client, similar_to) if similar_to else None
             result = await client.get_suggested_users(did, limit=limit)
-            return tool_result(result, render.accounts(result, empty="No suggestions."))
+            return tool_result(result, lambda r: render.accounts(r, empty="No suggestions."))
 
     if kit is None:
         return

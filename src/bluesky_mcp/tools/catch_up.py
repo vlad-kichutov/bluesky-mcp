@@ -108,4 +108,4 @@ def register_catch_up(server: MCPServer, client: BlueskyClient) -> None:
                 timeline_scanned=len(timeline),
                 truncated=truncated,
             )
-            return tool_result(result, render.catch_up(result))
+            return tool_result(result, render.catch_up)

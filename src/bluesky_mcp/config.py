@@ -86,6 +86,7 @@ class Settings(BaseModel):
     media_dir: Path | None = None
     require_alt: bool = True
     toolsets: frozenset[Toolset] = frozenset({Toolset.CORE})
+    max_response_kb: Annotated[int, Field(ge=8, le=1024)] = 48
 
     @field_validator("handle", mode="before")
     @classmethod
@@ -185,6 +186,7 @@ _FIELDS: dict[str, str] = {
     "media_dir": "MEDIA_DIR",
     "require_alt": "REQUIRE_ALT",
     "toolsets": "TOOLSETS",
+    "max_response_kb": "MAX_RESPONSE_KB",
 }
 
 _ACCOUNT = ("handle", "app_password")

@@ -141,7 +141,7 @@ def register_analytics_tools(server: MCPServer, client: BlueskyClient) -> None:
             stats = stats.model_copy(
                 update={"followers": profile.followers_count, "following": profile.follows_count}
             )
-            return tool_result(stats, render.my_stats(stats))
+            return tool_result(stats, render.my_stats)
 
     @server.tool(title="Get post stats", annotations=READ_ONLY)
     async def get_post_stats(post: PostArg) -> Annotated[CallToolResult, PostStats]:
@@ -179,4 +179,4 @@ def register_analytics_tools(server: MCPServer, client: BlueskyClient) -> None:
                             "vs_your_median": round(e.total / median, 2) if median else None,
                         }
                     )
-            return tool_result(stats, render.post_stats(stats))
+            return tool_result(stats, render.post_stats)

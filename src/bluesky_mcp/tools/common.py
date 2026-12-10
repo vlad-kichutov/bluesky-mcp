@@ -3,15 +3,26 @@
 No ``from __future__ import annotations``: see ``tools/read.py``.
 """
 
+from collections.abc import Callable
+from typing import TypeVar
+
 from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel
 
 from bluesky_mcp.bluesky import BlueskyClient
 from bluesky_mcp.refs import RecordKind, is_did, parse_actor, parse_post, parse_record
+from bluesky_mcp.tools.response_cap import RESPONSE_CAP, fit
+
+M = TypeVar("M", bound=BaseModel)
 
 
-def tool_result(model: BaseModel, text: str) -> CallToolResult:
-    """Compact text for the model plus structured content for programs."""
+def tool_result(model: M, render: Callable[[M], str], *, cap: bool = True) -> CallToolResult:
+    """Compact text for the model plus structured content for programs.
+
+    Read results over the size cap are cut to fit (see ``response_cap``); write
+    results pass ``cap=False``, because the user must see all of what is written.
+    """
+    model, text = fit(model, render, RESPONSE_CAP.get()) if cap else (model, render(model))
     return CallToolResult(
         content=[TextContent(type="text", text=text)],
         structured_content=model.model_dump(mode="json", exclude_none=True),

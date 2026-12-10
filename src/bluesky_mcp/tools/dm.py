@@ -77,7 +77,7 @@ def register_dm_tools(server: MCPServer, client: BlueskyClient, kit: WriteKit | 
         """List your direct-message conversations, most recent first."""
         with translate_errors():
             result = await client.list_conversations(limit=limit, cursor=cursor)
-            return tool_result(result, render.conversations(result))
+            return tool_result(result, render.conversations)
 
     @server.tool(title="Get messages", annotations=READ_ONLY)
     async def get_messages(
@@ -105,7 +105,7 @@ def register_dm_tools(server: MCPServer, client: BlueskyClient, kit: WriteKit | 
                     raise InvalidRequestError("You have no conversation with this account yet.")
                 convo_id = found.id
             result = await client.get_messages(convo_id, limit=limit, cursor=cursor)
-            return tool_result(result, render.messages(result))
+            return tool_result(result, render.messages)
 
     if kit is None:
         return

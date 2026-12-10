@@ -43,6 +43,9 @@ All notable changes to this project are documented here. The format follows
   an account (notifications, timeline, post search, catch_up, saved feeds,
   bookmarks, your own stats) are not registered.
 - `BLUESKY_SERVICE` points the server at a self-hosted PDS.
+- A cap on the size of a whole read result (`BLUESKY_MAX_RESPONSE_KB`, 48 KB by
+  default). A larger result loses items from the end of its longest list and
+  says "showing N of M"; previews and write results are never cut.
 
 ### Changed
 

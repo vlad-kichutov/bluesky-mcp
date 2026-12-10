@@ -67,7 +67,7 @@ def register_list_tools(  # noqa: PLR0915
         with translate_errors():
             did = await resolve_actor_did(client, actor) if actor else (await client.me()).did
             result = await client.get_lists(did, limit=limit, cursor=cursor)
-            return tool_result(result, render.lists(result))
+            return tool_result(result, render.lists)
 
     @server.tool(title="Get list", annotations=READ_ONLY)
     async def get_list(
@@ -79,7 +79,7 @@ def register_list_tools(  # noqa: PLR0915
         with translate_errors():
             uri = await resolve_record_uri(client, list, LIST)
             result = await client.get_list(uri, limit=limit, cursor=cursor)
-            return tool_result(result, render.list_detail(result))
+            return tool_result(result, render.list_detail)
 
     @server.tool(title="Get starter pack", annotations=READ_ONLY)
     async def get_starter_pack(
@@ -89,7 +89,7 @@ def register_list_tools(  # noqa: PLR0915
         with translate_errors():
             uri = await resolve_record_uri(client, starter_pack, STARTER_PACK)
             result = await client.get_starter_pack(uri)
-            return tool_result(result, render.starter_pack(result))
+            return tool_result(result, render.starter_pack)
 
     if kit is None:
         return

@@ -452,7 +452,7 @@ def register_write_tools(  # noqa: PLR0915
                 warnings=list(dict.fromkeys(warnings)),
             )
             safety.previews.put(draft, preview)
-            return tool_result(preview, render.preview(preview))
+            return tool_result(preview, render.preview, cap=False)
 
     async def confirm_publish(ctx: Context, preview_id: str) -> Ask:
         try:
@@ -543,7 +543,7 @@ def register_write_tools(  # noqa: PLR0915
                 posts=[PublishedPost(uri=r.uri, url=_post_url(r.uri)) for r in published],
                 budget_left=safety.budget.remaining(),
             )
-            return tool_result(result, render.published(result))
+            return tool_result(result, render.published, cap=False)
 
     # -- like / follow --
 

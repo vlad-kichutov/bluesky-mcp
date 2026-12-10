@@ -5,10 +5,11 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
+from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import Tool
+from mcp.types import CallToolResult, InputRequiredResult, Tool
 
 from bluesky_mcp import __version__
 from bluesky_mcp.bluesky import AtprotoBlueskyClient, BlueskyClient
@@ -24,6 +25,7 @@ from bluesky_mcp.tools.dm import register_dm_tools
 from bluesky_mcp.tools.feeds import register_feed_tools
 from bluesky_mcp.tools.lists import register_list_tools
 from bluesky_mcp.tools.read import register_read_tools
+from bluesky_mcp.tools.response_cap import DEFAULT_CAP_KB, RESPONSE_CAP
 from bluesky_mcp.tools.social import register_social_tools
 from bluesky_mcp.tools.write import register_write_tools
 from bluesky_mcp.tools.writekit import WriteKit
@@ -86,7 +88,19 @@ logger = logging.getLogger(__name__)
 
 
 class BlueskyMCPServer(MCPServer):
-    """``MCPServer`` that publishes compact input schemas (see ``schema.py``)."""
+    """``MCPServer`` that publishes compact input schemas (see ``schema.py``) and
+    caps the size of read results (see ``tools/response_cap.py``)."""
+
+    response_cap: int = DEFAULT_CAP_KB * 1024
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        token = RESPONSE_CAP.set(self.response_cap)
+        try:
+            return await super().call_tool(name, arguments, context)
+        finally:
+            RESPONSE_CAP.reset(token)
 
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
@@ -140,6 +154,7 @@ def build_server(
         log_level=settings.log_level,
         lifespan=close_client,
     )
+    server.response_cap = settings.max_response_kb * 1024
     writes = settings.mode is not Mode.READ_ONLY
     full = settings.mode is Mode.FULL
     safety = (safety or build_safety(settings)) if writes else None
