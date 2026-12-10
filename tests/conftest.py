@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from bluesky_mcp.config import Settings
@@ -30,3 +32,13 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 @pytest.fixture
 def settings() -> Settings:
     return Settings.model_validate({"handle": "test.bsky.social", "app_password": FAKE_PASSWORD})
+
+
+@pytest.fixture(autouse=True)
+def private_data_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> Path:
+    """Every test gets its own state folder: tests never touch the user's real one."""
+    folder = tmp_path_factory.mktemp("data")
+    monkeypatch.setattr("bluesky_mcp.server.default_data_dir", lambda: folder)
+    return folder

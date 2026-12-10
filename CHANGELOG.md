@@ -46,6 +46,9 @@ All notable changes to this project are documented here. The format follows
 - A cap on the size of a whole read result (`BLUESKY_MAX_RESPONSE_KB`, 48 KB by
   default). A larger result loses items from the end of its longest list and
   says "showing N of M"; previews and write results are never cut.
+- The write budget and audit trail persist across restarts in `state.db`
+  (SQLite) in the user's data folder (`BLUESKY_DATA_DIR`, or `off`). Server
+  processes of the same account share one budget. Previews stay in memory.
 
 ### Changed
 

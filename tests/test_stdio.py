@@ -24,6 +24,7 @@ TIMEOUT = 30
 def _env(**overrides: str) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("BLUESKY_")}
     env.update(FAKE_ENV)
+    env["BLUESKY_DATA_DIR"] = "off"  # a subprocess must not touch the user's real state
     env["BLUESKY_LOG_LEVEL"] = "DEBUG"
     env.update(overrides)
     return env

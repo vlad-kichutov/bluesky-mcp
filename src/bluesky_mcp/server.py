@@ -19,6 +19,7 @@ from bluesky_mcp.prompts import register_prompts
 from bluesky_mcp.resources import register_resources
 from bluesky_mcp.safety import AuditLog, PreviewStore, WriteBudget, WriteSafety
 from bluesky_mcp.schema import compact_input_schema
+from bluesky_mcp.state import StateDB, default_data_dir
 from bluesky_mcp.tools.analytics import register_analytics_tools
 from bluesky_mcp.tools.catch_up import register_catch_up
 from bluesky_mcp.tools.dm import register_dm_tools
@@ -111,12 +112,24 @@ class BlueskyMCPServer(MCPServer):
 
 
 def build_safety(settings: Settings) -> WriteSafety:
-    """Write safety state from settings: preview store, budget, audit log."""
+    """Write safety state from settings: preview store, budget, audit log.
+
+    The budget and audit trail persist in the state file unless
+    ``BLUESKY_DATA_DIR=off``. Previews always stay in memory.
+
+    Raises:
+        ConfigError: if the data folder or the audit log cannot be used.
+    """
+    state = None
+    if settings.data_dir != "off":
+        state = StateDB(settings.data_dir or default_data_dir())
+    account = settings.handle or ""
     return WriteSafety(
         previews=PreviewStore(),
-        budget=WriteBudget(settings.write_budget_per_hour),
-        audit=AuditLog(settings.audit_log),
+        budget=WriteBudget(settings.write_budget_per_hour, store=state, account=account),
+        audit=AuditLog(settings.audit_log, store=state, account=account),
         require_confirmation=settings.require_confirmation,
+        state=state,
     )
 
 
@@ -139,6 +152,10 @@ def build_server(
     if client is None:
         client = owned = AtprotoBlueskyClient.from_settings(settings)
 
+    writes = settings.mode is not Mode.READ_ONLY
+    owned_safety = build_safety(settings) if writes and safety is None else None
+    safety = (safety or owned_safety) if writes else None
+
     @asynccontextmanager
     async def close_client(_: MCPServer) -> AsyncGenerator[None]:
         try:
@@ -146,6 +163,8 @@ def build_server(
         finally:
             if owned is not None:
                 await owned.aclose()
+            if owned_safety is not None and owned_safety.state is not None:
+                owned_safety.state.close()
 
     server = BlueskyMCPServer(
         SERVER_NAME,
@@ -155,9 +174,7 @@ def build_server(
         lifespan=close_client,
     )
     server.response_cap = settings.max_response_kb * 1024
-    writes = settings.mode is not Mode.READ_ONLY
     full = settings.mode is Mode.FULL
-    safety = (safety or build_safety(settings)) if writes else None
     kit = WriteKit(client, safety) if safety is not None else None
 
     register_read_tools(server, client)

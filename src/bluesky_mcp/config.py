@@ -87,6 +87,8 @@ class Settings(BaseModel):
     require_alt: bool = True
     toolsets: frozenset[Toolset] = frozenset({Toolset.CORE})
     max_response_kb: Annotated[int, Field(ge=8, le=1024)] = 48
+    data_dir: Path | Literal["off"] | None = None
+    """Where the write budget and audit trail persist; None: the platform default."""
 
     @field_validator("handle", mode="before")
     @classmethod
@@ -151,6 +153,18 @@ class Settings(BaseModel):
             raise ValueError("must be an existing folder")
         return value
 
+    @field_validator("data_dir", mode="before")
+    @classmethod
+    def _check_data_dir(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip().lower() == "off":
+            return "off"
+        if isinstance(value, str | Path):
+            path = Path(value).expanduser()
+            if not path.is_absolute():
+                raise ValueError('must be an absolute path to a folder, or "off"')
+            return path
+        return value
+
     @field_validator("toolsets", mode="before")
     @classmethod
     def _parse_toolsets(cls, value: object) -> object:
@@ -187,6 +201,7 @@ _FIELDS: dict[str, str] = {
     "require_alt": "REQUIRE_ALT",
     "toolsets": "TOOLSETS",
     "max_response_kb": "MAX_RESPONSE_KB",
+    "data_dir": "DATA_DIR",
 }
 
 _ACCOUNT = ("handle", "app_password")

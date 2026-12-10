@@ -11,9 +11,11 @@ import hashlib
 import json
 import logging
 import os
+import sqlite3
 import stat
 from collections import deque
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,6 +23,7 @@ from typing import Literal
 
 from bluesky_mcp.config import ConfigError
 from bluesky_mcp.models import Draft, PostPreview
+from bluesky_mcp.state import StateDB
 
 logger = logging.getLogger(__name__)
 audit_logger = logging.getLogger("bluesky_mcp.audit")
@@ -138,57 +141,80 @@ class PreviewStore:
 
 
 class WriteBudget:
-    """At most ``per_hour`` writes in any sliding hour, for this process.
+    """At most ``per_hour`` writes in any sliding hour.
 
     Every record counts: a thread of five posts is five writes. Reservation
     happens before writing, synchronously, so concurrent calls cannot overspend.
+    With a ``store`` the spends outlive the process and are shared with other
+    processes for the same account; without one they live in memory.
     """
 
     WINDOW = timedelta(hours=1)
 
-    def __init__(self, per_hour: int, *, clock: Clock = _utcnow) -> None:
+    def __init__(
+        self,
+        per_hour: int,
+        *,
+        clock: Clock = _utcnow,
+        store: StateDB | None = None,
+        account: str = "",
+    ) -> None:
         self.per_hour = per_hour
         self._clock = clock
+        self._store = store
+        self._account = account
         self._spent: deque[datetime] = deque()
 
+    def _window(self) -> list[datetime]:
+        """Times of the writes in the last hour, oldest first."""
+        cutoff = self._clock() - self.WINDOW
+        if self._store is not None:
+            self._store.forget_spends(self._account, cutoff)
+            return self._store.spends(self._account, cutoff)
+        while self._spent and self._spent[0] <= cutoff:
+            self._spent.popleft()
+        return list(self._spent)
+
     def remaining(self) -> int:
-        self._expire()
-        return max(0, self.per_hour - len(self._spent))
+        return max(0, self.per_hour - len(self._window()))
 
     def next_free_at(self) -> datetime | None:
         """When the oldest write in the window expires; None if nothing is spent."""
-        self._expire()
-        return self._spent[0] + self.WINDOW if self._spent else None
+        spent = self._window()
+        return spent[0] + self.WINDOW if spent else None
 
     def reserve(self, n: int = 1) -> None:
         """Count ``n`` writes now, or raise if they do not fit in the budget."""
-        if n > self.remaining():
-            if self.per_hour == 0:
+        with self._store.transaction() if self._store is not None else nullcontext():
+            spent = self._window()
+            if n > self.per_hour - len(spent):
+                if self.per_hour == 0:
+                    raise BudgetExceededError(
+                        "Writes are disabled (BLUESKY_WRITE_BUDGET_PER_HOUR=0). Do not retry."
+                    )
+                if n > self.per_hour:
+                    raise BudgetExceededError(
+                        f"This needs {n} writes but the budget is {self.per_hour} per hour "
+                        "(BLUESKY_WRITE_BUDGET_PER_HOUR). Split it into smaller steps."
+                    )
+                free_at = spent[len(spent) - self.per_hour + n - 1] + self.WINDOW
                 raise BudgetExceededError(
-                    "Writes are disabled (BLUESKY_WRITE_BUDGET_PER_HOUR=0). Do not retry."
+                    f"Write budget reached ({_writes(self.per_hour)} per hour). "
+                    f"It frees up at {free_at.strftime('%H:%M')} UTC. Do not retry before then."
                 )
-            if n > self.per_hour:
-                raise BudgetExceededError(
-                    f"This needs {n} writes but the budget is {self.per_hour} per hour "
-                    "(BLUESKY_WRITE_BUDGET_PER_HOUR). Split it into smaller steps."
-                )
-            free_at = self._spent[len(self._spent) - self.per_hour + n - 1] + self.WINDOW
-            raise BudgetExceededError(
-                f"Write budget reached ({_writes(self.per_hour)} per hour). "
-                f"It frees up at {free_at.strftime('%H:%M')} UTC. Do not retry before then."
-            )
-        now = self._clock()
-        self._spent.extend([now] * n)
+            now = [self._clock()] * n
+            if self._store is not None:
+                self._store.add_spends(self._account, now)
+            else:
+                self._spent.extend(now)
 
     def refund(self, n: int) -> None:
         """Give back writes that were reserved but never attempted."""
+        if self._store is not None:
+            self._store.remove_latest_spends(self._account, n)
+            return
         for _ in range(min(n, len(self._spent))):
             self._spent.pop()
-
-    def _expire(self) -> None:
-        cutoff = self._clock() - self.WINDOW
-        while self._spent and self._spent[0] <= cutoff:
-            self._spent.popleft()
 
 
 def _writes(n: int) -> str:
@@ -203,13 +229,23 @@ AuditResult = Literal["ok", "error", "declined", "refused"]
 class AuditLog:
     """One JSON line per write attempt: time, tool, target, preview hash, result.
 
-    Always logged to stderr; also appended to ``path`` if configured (mode 0600).
-    Post text and secrets are never recorded.
+    Always logged to stderr; also kept in the state file if there is one, and
+    appended to ``path`` if configured (mode 0600). Post text and secrets are
+    never recorded.
     """
 
-    def __init__(self, path: Path | None, *, clock: Clock = _utcnow) -> None:
+    def __init__(
+        self,
+        path: Path | None,
+        *,
+        clock: Clock = _utcnow,
+        store: StateDB | None = None,
+        account: str = "",
+    ) -> None:
         self._path = path
         self._clock = clock
+        self._store = store
+        self._account = account
         if path is not None:
             try:
                 path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -261,6 +297,11 @@ class AuditLog:
         if detail:
             entry["detail"] = detail
         audit_logger.info("audit", extra={"audit": entry})
+        if self._store is not None:
+            try:
+                self._store.add_audit(self._account, entry)
+            except sqlite3.Error:
+                logger.exception("failed to write the audit trail")
         if self._path is None:
             return
         line = json.dumps(entry, ensure_ascii=False) + "\n"
@@ -282,3 +323,5 @@ class WriteSafety:
     budget: WriteBudget
     audit: AuditLog
     require_confirmation: bool = False
+    state: StateDB | None = None
+    """The state file behind the budget and audit, if any; closed with the server."""

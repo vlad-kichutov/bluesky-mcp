@@ -133,8 +133,10 @@ commit, modes, the budget and the client's own tool-permission prompt.
   instructions could call `publish_post` right after `prepare_post`. The client's
   permission prompt is then the only human check; turn on
   `BLUESKY_REQUIRE_CONFIRMATION` if your client supports elicitation.
-- **State is per process.** Previews, the budget and the audit trail in memory
-  reset when the server restarts. Bluesky's own rate limits still apply.
+- **Previews are per process.** A restart drops every preview, on purpose: an
+  approval that was never acted on should not outlive the session. The write
+  budget and audit trail persist in `state.db` (0600, in a 0700 folder), shared
+  by every server process of the account, unless `BLUESKY_DATA_DIR=off`.
 - **Confirmation binds the text, not every lookup.** On protocol versions before
   2026-07-28, a handle that changes owner between the question and the action
   could make `unfollow_user` or `unlike_post` act on another target than the one
