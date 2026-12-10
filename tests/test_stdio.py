@@ -8,11 +8,15 @@ from __future__ import annotations
 
 import json
 import os
+import signal
+import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 from mcp import Client, StdioServerParameters
 
@@ -130,3 +134,53 @@ def test_unwritable_audit_log_exits_cleanly(tmp_path: Path) -> None:
     assert result.returncode == 2
     assert result.stdout == ""
     assert "BLUESKY_AUDIT_LOG: cannot write" in result.stderr
+
+
+def test_entry_point_serves_http() -> None:
+    """The same entry point with BLUESKY_TRANSPORT=http: stdout stays empty, logs on stderr."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    token = "k" * 40
+    proc = subprocess.Popen(
+        _cmd(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=_env(BLUESKY_TRANSPORT="http", BLUESKY_HTTP_PORT=str(port), BLUESKY_HTTP_TOKEN=token),
+        text=True,
+    )
+    url = f"http://127.0.0.1:{port}/mcp"
+    try:
+        deadline = time.monotonic() + 20
+        while True:
+            try:
+                denied = httpx2.post(url, json={})
+                break
+            except httpx2.ConnectError:
+                assert time.monotonic() < deadline, "HTTP server did not start"
+                time.sleep(0.1)
+        assert denied.status_code == 401
+        ok = httpx2.post(
+            url,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {},
+                    "clientInfo": {"name": "t", "version": "0"},
+                },
+            },
+            headers={
+                "authorization": f"Bearer {token}",
+                "accept": "application/json, text/event-stream",
+            },
+        )
+        assert ok.status_code == 200
+    finally:
+        proc.send_signal(signal.SIGINT)
+        stdout, stderr = proc.communicate(timeout=20)
+    assert stdout == ""
+    assert '"transport": "http"' in stderr
+    assert token not in stderr

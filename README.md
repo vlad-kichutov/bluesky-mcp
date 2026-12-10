@@ -204,6 +204,27 @@ All configuration comes from environment variables. Secrets are never tool argum
 | `BLUESKY_MEDIA_DIR` | no | | Absolute path to the only folder images and videos may be attached from. Unset: attachments are off. |
 | `BLUESKY_REQUIRE_ALT` | no | `true` | Refuse images and videos without alt text. |
 | `BLUESKY_MAX_RESPONSE_KB` | no | `48` | Largest read result, 8 to 1024. A bigger one loses items from the end and says "showing N of M"; previews are never cut. |
+| `BLUESKY_TRANSPORT` | no | `stdio` | `stdio`, or `http` for Streamable HTTP at `/mcp` (see below). |
+| `BLUESKY_HTTP_HOST` | no | `127.0.0.1` | Address to listen on in `http` mode. Anything but localhost needs a token and allowed hosts. |
+| `BLUESKY_HTTP_PORT` | no | `8000` | Port to listen on in `http` mode. |
+| `BLUESKY_HTTP_TOKEN` | off localhost | | Bearer token every HTTP request must carry, 32 characters or more. |
+| `BLUESKY_HTTP_ALLOWED_HOSTS` | off localhost | | `Host` values clients use, comma-separated, e.g. `mcp.example.com:443`. Blocks DNS rebinding. |
+| `BLUESKY_HTTP_ALLOWED_ORIGINS` | no | | Browser origins allowed besides localhost, comma-separated. |
+
+### Over HTTP
+
+For clients that connect to a URL instead of starting a process:
+
+```bash
+export BLUESKY_HTTP_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
+BLUESKY_TRANSPORT=http uv run --env-file .env bluesky-mcp
+```
+
+Then point the client at `http://127.0.0.1:8000/mcp` with the header
+`Authorization: Bearer <token>`. The token is optional on localhost, but without
+it any program on the machine can use the server. The server speaks plain HTTP;
+put a TLS proxy in front of it to reach it from elsewhere. See
+[SECURITY.md](SECURITY.md#measures).
 
 ## Tool-selection eval
 

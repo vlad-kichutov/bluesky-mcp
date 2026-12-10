@@ -9,6 +9,7 @@ import sys
 
 from bluesky_mcp import __version__
 from bluesky_mcp.config import ConfigError, load_settings
+from bluesky_mcp.http_transport import serve_http
 from bluesky_mcp.log import configure_logging
 from bluesky_mcp.server import build_server
 from bluesky_mcp.telemetry import configure_tracing
@@ -19,7 +20,7 @@ logger = logging.getLogger("bluesky_mcp")
 
 
 def main() -> None:
-    """Validate configuration, set up logging and serve MCP over stdio."""
+    """Validate configuration, set up logging and serve MCP over stdio or HTTP."""
     try:
         settings = load_settings(os.environ)
     except ConfigError as exc:
@@ -27,7 +28,11 @@ def main() -> None:
         print(f"bluesky-mcp: {exc}", file=sys.stderr)  # noqa: T201
         sys.exit(EXIT_CONFIG_ERROR)
 
-    secrets = [settings.app_password.get_secret_value()] if settings.app_password else []
+    secrets = [
+        secret.get_secret_value()
+        for secret in (settings.app_password, settings.http_token)
+        if secret is not None
+    ]
     configure_logging(settings.log_level, secrets=secrets)
     stop_tracing = configure_tracing(os.environ)
     try:
@@ -37,11 +42,18 @@ def main() -> None:
         sys.exit(EXIT_CONFIG_ERROR)
     logger.info(
         "starting",
-        extra={"version": __version__, "mode": settings.mode.value, "transport": "stdio"},
+        extra={
+            "version": __version__,
+            "mode": settings.mode.value,
+            "transport": settings.transport,
+        },
     )
     try:
         with contextlib.suppress(KeyboardInterrupt):
-            server.run("stdio")
+            if settings.transport == "http":
+                serve_http(server, settings)
+            else:
+                server.run("stdio")
     finally:
         stop_tracing()  # flush spans still buffered
     logger.info("stopped")

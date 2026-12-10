@@ -36,6 +36,8 @@ LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 DEFAULT_SERVICE = "https://bsky.social"
 """Where the account lives (its PDS, or the entryway that finds it)."""
 PUBLIC_APPVIEW = "https://public.api.bsky.app"
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+MIN_TOKEN_LENGTH = 32
 """Bluesky's public AppView: what public mode reads, with no account."""
 
 
@@ -87,6 +89,12 @@ class Settings(BaseModel):
     require_alt: bool = True
     toolsets: frozenset[Toolset] = frozenset({Toolset.CORE})
     max_response_kb: Annotated[int, Field(ge=8, le=1024)] = 48
+    transport: Literal["stdio", "http"] = "stdio"
+    http_host: str = "127.0.0.1"
+    http_port: Annotated[int, Field(ge=1, le=65535)] = 8000
+    http_token: SecretStr | None = None
+    http_allowed_hosts: tuple[str, ...] = ()
+    http_allowed_origins: tuple[str, ...] = ()
     data_dir: Path | Literal["off"] | None = None
     """Where the write budget and audit trail persist; None: the platform default."""
 
@@ -116,6 +124,49 @@ class Settings(BaseModel):
                 "(http:// only for localhost)"
             )
         return value
+
+    @property
+    def http_loopback(self) -> bool:
+        return self.http_host in LOOPBACK_HOSTS
+
+    @field_validator("transport", mode="before")
+    @classmethod
+    def _normalize_transport(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
+    @field_validator("http_allowed_hosts", "http_allowed_origins", mode="before")
+    @classmethod
+    def _split_list(cls, value: object) -> object:
+        if isinstance(value, str):
+            return tuple(item.strip() for item in value.split(",") if item.strip())
+        return value
+
+    @field_validator("http_token", mode="after")
+    @classmethod
+    def _check_token(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value()) < MIN_TOKEN_LENGTH:
+            raise ValueError(
+                f"must be at least {MIN_TOKEN_LENGTH} characters; generate one with "
+                'python -c "import secrets; print(secrets.token_urlsafe(32))"'
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _check_http(self) -> Settings:
+        if self.transport != "http" or self.http_loopback:
+            return self
+        if self.http_token is None:
+            raise ValueError(
+                f"http_token: listening on {self.http_host}, not localhost, needs a bearer "
+                "token so that only your clients can connect"
+            )
+        if not self.http_allowed_hosts:
+            raise ValueError(
+                f"http_allowed_hosts: listening on {self.http_host} needs the host names "
+                "clients use to reach the server (for example mcp.example.com:443), to "
+                "block DNS rebinding"
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_account(self) -> Settings:
@@ -202,6 +253,12 @@ _FIELDS: dict[str, str] = {
     "toolsets": "TOOLSETS",
     "max_response_kb": "MAX_RESPONSE_KB",
     "data_dir": "DATA_DIR",
+    "transport": "TRANSPORT",
+    "http_host": "HTTP_HOST",
+    "http_port": "HTTP_PORT",
+    "http_token": "HTTP_TOKEN",
+    "http_allowed_hosts": "HTTP_ALLOWED_HOSTS",
+    "http_allowed_origins": "HTTP_ALLOWED_ORIGINS",
 }
 
 _ACCOUNT = ("handle", "app_password")

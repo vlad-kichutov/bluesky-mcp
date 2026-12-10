@@ -19,6 +19,7 @@ not in public issues. You should get an answer within a week.
 | T4 | Runaway writes | An agent loop likes 500 posts and Bluesky limits the account. |
 | T5 | Malformed input | Broken URIs, over-long text. |
 | T6 | File exfiltration and hostile files | The model is told to attach `~/.ssh/id_ed25519`, or a "photo" is a decompression bomb or carries the user's GPS location. |
+| T7 | Someone else calls the server | Over HTTP, a web page the user visits reaches `localhost:8000` by DNS rebinding, or another host on the network finds the port. |
 
 ## Measures
 
@@ -111,6 +112,15 @@ All of these are enforced by the server. Tool annotations (`readOnlyHint`,
     not resend a text it sent to the same person in the last ten minutes, and
     spends the write budget. Without DM access on the app password the server
     says how to fix it, without logging in again.
+12. **HTTP transport** (T7). stdio is the default. With
+    `BLUESKY_TRANSPORT=http` the server listens on 127.0.0.1 unless told
+    otherwise; on any other address it refuses to start without
+    `BLUESKY_HTTP_TOKEN` (32 characters or more) and `BLUESKY_HTTP_ALLOWED_HOSTS`.
+    With a token, every request needs `Authorization: Bearer <token>`, compared in
+    constant time; anything else gets 401 before it reaches MCP. The `Host` and
+    `Origin` headers are checked against allow-lists (localhost, plus what the
+    user lists), so a web page cannot reach the server through DNS rebinding.
+    The token is masked in logs like the app password, and the access log is off.
 
 ## Confirmation support by client
 
@@ -133,6 +143,11 @@ commit, modes, the budget and the client's own tool-permission prompt.
   instructions could call `publish_post` right after `prepare_post`. The client's
   permission prompt is then the only human check; turn on
   `BLUESKY_REQUIRE_CONFIRMATION` if your client supports elicitation.
+- **Localhost is not a user boundary.** Without a token, any program of any user
+  on the machine can call a server that listens on 127.0.0.1. On a shared machine
+  set `BLUESKY_HTTP_TOKEN` even for localhost, or use stdio, where only the client
+  that started the server can talk to it. The server speaks plain HTTP: to expose
+  it beyond the machine, put it behind a TLS proxy.
 - **Previews are per process.** A restart drops every preview, on purpose: an
   approval that was never acted on should not outlive the session. The write
   budget and audit trail persist in `state.db` (0600, in a 0700 folder), shared

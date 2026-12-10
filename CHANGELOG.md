@@ -49,6 +49,9 @@ All notable changes to this project are documented here. The format follows
 - The write budget and audit trail persist across restarts in `state.db`
   (SQLite) in the user's data folder (`BLUESKY_DATA_DIR`, or `off`). Server
   processes of the same account share one budget. Previews stay in memory.
+- Streamable HTTP transport (`BLUESKY_TRANSPORT=http`): localhost by default;
+  a bearer token and allowed hosts are required on any other address; `Host`
+  and `Origin` are checked against DNS rebinding.
 
 ### Changed
 
