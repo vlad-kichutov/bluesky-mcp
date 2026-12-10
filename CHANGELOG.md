@@ -30,6 +30,9 @@ All notable changes to this project are documented here. The format follows
 - `dm` toolset, off unless named: `list_conversations`, `get_messages`, and in
   write mode `send_message`, which always asks the user and refuses in clients
   without elicitation.
+- Prompts `study_account`, `clean_up` (deletes only in `full` mode, after
+  confirmation), `draft_thread` (write mode) and `weekly_report` (`analytics`
+  toolset). A prompt is listed only when the tools it uses are.
 
 ### Changed
 

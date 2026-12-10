@@ -121,10 +121,14 @@ The tables are generated from the server (`uv run python -m scripts.tool_docs`).
 | `get_messages` | `dm` | `read_only` | read | Read the messages of one conversation, newest first. Does not mark them read. |
 | `send_message` | `dm` | `write` | write | Send a direct message to an account; the user always confirms it first. |
 
-| Prompt | Lowest mode | What it does |
-|---|---|---|
-| `daily_digest(since)` | `read_only` | Summarize what happened on Bluesky: notifications and timeline for a period. |
-| `reply_to_mentions(since)` | `write` | Find mentions you have not answered, draft replies and publish the ones you approve. |
+| Prompt | Toolset | Lowest mode | What it does |
+|---|---|---|---|
+| `daily_digest(since)` | `core` | `read_only` | Summarize what happened on Bluesky: notifications and timeline for a period. |
+| `study_account(actor)` | `core` | `read_only` | Find out who an account is, what it posts about and how you are connected. |
+| `clean_up(days)` | `core` | `read_only` | Review your recent posts and find ones worth fixing or deleting. |
+| `weekly_report(days)` | `analytics` | `read_only` | Report what worked in your posting over a period: totals, top posts, timing. |
+| `draft_thread(notes)` | `core` | `write` | Turn your notes into a thread, preview it and publish it only when you approve. |
+| `reply_to_mentions(since)` | `core` | `write` | Find mentions you have not answered, draft replies and publish the ones you approve. |
 <!-- tools:end -->
 
 `prepare_post` builds posts, threads (text over 300 characters is split), replies and quotes,

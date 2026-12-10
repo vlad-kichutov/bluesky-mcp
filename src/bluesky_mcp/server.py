@@ -119,7 +119,7 @@ def build_server(
     kit = WriteKit(client, safety) if safety is not None else None
 
     register_read_tools(server, client)
-    register_prompts(server, writes=writes)
+    register_prompts(server, settings)
     if safety is not None:
         register_write_tools(
             server,

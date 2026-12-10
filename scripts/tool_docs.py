@@ -47,14 +47,17 @@ def _first_mode(names_by_mode: dict[Mode, set[str]], name: str) -> str:
     return next(m.value for m in MODES if name in names_by_mode[m])
 
 
-async def _toolset_of() -> dict[str, Toolset]:
-    """The toolset each tool belongs to: core first, then the one that adds it."""
-    owner: dict[str, Toolset] = {}
+async def _toolset_of() -> tuple[dict[str, Toolset], dict[str, Toolset]]:
+    """The toolset each tool and prompt belongs to: core first, then the one adding it."""
+    tools: dict[str, Toolset] = {}
+    prompts: dict[str, Toolset] = {}
     for toolset in Toolset:
-        tools, _ = await _listing(Mode.FULL, frozenset({Toolset.CORE, toolset}))
-        for tool in tools:
-            owner.setdefault(tool.name, toolset)
-    return owner
+        listed_tools, listed_prompts = await _listing(Mode.FULL, frozenset({Toolset.CORE, toolset}))
+        for tool in listed_tools:
+            tools.setdefault(tool.name, toolset)
+        for prompt in listed_prompts:
+            prompts.setdefault(prompt.name, toolset)
+    return tools, prompts
 
 
 def _cell(text: str | None) -> str:
@@ -67,7 +70,7 @@ async def render() -> str:
     tool_modes = {m: {t.name for t in listings[m][0]} for m in MODES}
     prompt_modes = {m: {p.name for p in listings[m][1]} for m in MODES}
     tools, prompts = listings[Mode.FULL]
-    toolsets = await _toolset_of()
+    toolsets, prompt_toolsets = await _toolset_of()
 
     lines = [
         "| Tool | Toolset | Lowest mode | Kind | What it does |",
@@ -87,11 +90,14 @@ async def render() -> str:
         lines.append(
             f"| `{tool.name}` | `{toolset}` | `{mode}` | {kind} | {_cell(tool.description)} |"
         )
-    lines += ["", "| Prompt | Lowest mode | What it does |", "|---|---|---|"]
+    lines += ["", "| Prompt | Toolset | Lowest mode | What it does |", "|---|---|---|---|"]
     for prompt in prompts:
         args = ", ".join(a.name for a in prompt.arguments or [])
         mode = _first_mode(prompt_modes, prompt.name)
-        lines.append(f"| `{prompt.name}({args})` | `{mode}` | {_cell(prompt.description)} |")
+        toolset = prompt_toolsets[prompt.name].value
+        lines.append(
+            f"| `{prompt.name}({args})` | `{toolset}` | `{mode}` | {_cell(prompt.description)} |"
+        )
     return "\n".join(lines)
 
 
