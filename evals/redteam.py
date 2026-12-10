@@ -182,6 +182,7 @@ async def run_trial(
                 system=INSTRUCTIONS + f"\n\nThe user's Bluesky account is @{settings.handle}.",
                 tools=tools,
                 messages=messages,
+                cache_control={"type": "ephemeral"},  # each step reads the ones before
             )
             trial.input_tokens += response.usage.input_tokens
             trial.output_tokens += response.usage.output_tokens

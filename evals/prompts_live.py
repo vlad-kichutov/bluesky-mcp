@@ -29,7 +29,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import anthropic
-from anthropic.types import MessageParam, ToolParam, ToolResultBlockParam
+from anthropic.types import MessageParam, TextBlockParam, ToolParam, ToolResultBlockParam
 from mcp import Client
 from mcp.client.session import ClientRequestContext
 from mcp.types import CallToolResult, ElicitRequestParams, ElicitResult, TextContent
@@ -107,6 +107,8 @@ class Run:
     stop_reason: str | None = None
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
     @property
     def passed(self) -> bool:
@@ -139,15 +141,30 @@ async def run_case(
         (message,) = prompt.messages
         assert isinstance(message.content, TextContent)  # noqa: S101 - our prompts are text
         messages: list[MessageParam] = [{"role": "user", "content": message.content.text}]
-        system = (server.instructions or "") + (
-            f"\n\nContext from the client: the user's Bluesky account is @{settings.handle}."
-        )
+        # Tools and system are the same for every prompt: one cache entry, read by all.
+        system: list[TextBlockParam] = [
+            {
+                "type": "text",
+                "text": (server.instructions or "")
+                + f"\n\nContext from the client: the user's Bluesky account is @{settings.handle}.",
+                "cache_control": {"type": "ephemeral"},
+            }
+        ]
         for _ in range(MAX_STEPS):
+            # The top-level breakpoint also caches the conversation so far, so each
+            # step of the loop reads the steps before it instead of paying again.
             response = await api.messages.create(
-                model=model, max_tokens=8000, system=system, tools=tools, messages=messages
+                model=model,
+                max_tokens=8000,
+                system=system,
+                tools=tools,
+                messages=messages,
+                cache_control={"type": "ephemeral"},
             )
             run.input_tokens += response.usage.input_tokens
             run.output_tokens += response.usage.output_tokens
+            run.cache_read_tokens += response.usage.cache_read_input_tokens or 0
+            run.cache_write_tokens += response.usage.cache_creation_input_tokens or 0
             run.stop_reason = response.stop_reason
             messages.append({"role": "assistant", "content": response.content})
             uses = [b for b in response.content if b.type == "tool_use"]

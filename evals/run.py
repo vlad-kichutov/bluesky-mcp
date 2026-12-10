@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 import anthropic
-from anthropic.types import MessageParam, ToolParam
+from anthropic.types import MessageParam, TextBlockParam, ToolParam
 from mcp import Client
 
 from bluesky_mcp.bluesky import BlueskyClient
@@ -92,6 +92,34 @@ def _turn_messages(turn: Turn, tool_id: str) -> list[MessageParam]:
     return [{"role": "user", "content": turn.text}]
 
 
+def cached_system(instructions: str) -> list[TextBlockParam]:
+    """The system prompt as one block with a cache breakpoint. Requests render tools,
+    then system, so this caches both: the part every trial of a run shares. A
+    task's messages come after the breakpoint and are never cached."""
+    return [
+        {
+            "type": "text",
+            "text": instructions + CLIENT_CONTEXT,
+            "cache_control": {"type": "ephemeral"},
+        }
+    ]
+
+
+async def warm_cache(
+    client: anthropic.AsyncAnthropic, model: str, tools: list[ToolParam], instructions: str
+) -> None:
+    """Write the cache before the parallel trials start: requests sent together
+    cannot read an entry that is still being written, so all would pay in full.
+    max_tokens=0 runs the prefill only and bills no output."""
+    await client.messages.create(
+        model=model,
+        max_tokens=0,
+        system=cached_system(instructions),
+        tools=tools,
+        messages=[{"role": "user", "content": "hi"}],
+    )
+
+
 async def run_trial(
     client: anthropic.AsyncAnthropic,
     model: str,
@@ -102,7 +130,7 @@ async def run_trial(
     response = await client.messages.create(
         model=model,
         max_tokens=16000,
-        system=instructions + CLIENT_CONTEXT,
+        system=cached_system(instructions),
         tools=tools,
         tool_choice={"type": "auto"},
         messages=build_messages(task),
@@ -119,6 +147,8 @@ async def run_trial(
         "stop_reason": response.stop_reason,
         "input_tokens": response.usage.input_tokens,
         "output_tokens": response.usage.output_tokens,
+        "cache_read_input_tokens": response.usage.cache_read_input_tokens or 0,
+        "cache_creation_input_tokens": response.usage.cache_creation_input_tokens or 0,
     }
 
 
@@ -144,6 +174,7 @@ async def run_model(
     concurrency: int,
 ) -> dict[str, Any]:
     gate = asyncio.Semaphore(concurrency)
+    await warm_cache(client, model, tools, instructions)
 
     async def one(task: Task) -> dict[str, Any]:
         async with gate:

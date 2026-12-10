@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
+import anthropic
 import pytest
+from anthropic.types import ToolParam
 from evals.prompts_live import CASES, WRITES
 from evals.report import END, START, load_results, table, write_readme
-from evals.run import build_messages
+from evals.run import build_messages, run_model
 from evals.tasks import Call, Task, check_arg, load_tasks, score
 from mcp import Client
 
@@ -134,3 +137,41 @@ async def test_live_prompt_cases_match_the_server(settings: Settings) -> None:
     assert all(case.expect <= tools for case in CASES)
     writes = {t for t in tools if t not in WRITES}
     assert "send_message" not in writes and "delete_list" not in writes
+
+
+class _Messages:
+    """Stands in for ``AsyncAnthropic.messages``: records requests, answers with no tool call."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+
+    async def create(self, **kwargs: Any) -> Any:
+        self.requests.append(kwargs)
+        usage = SimpleNamespace(
+            input_tokens=10,
+            output_tokens=0 if kwargs["max_tokens"] == 0 else 5,
+            cache_read_input_tokens=0 if len(self.requests) == 1 else 4000,
+            cache_creation_input_tokens=4000 if len(self.requests) == 1 else 0,
+        )
+        return SimpleNamespace(content=[], stop_reason="end_turn", usage=usage)
+
+    async def count_tokens(self, **kwargs: Any) -> Any:
+        return SimpleNamespace(input_tokens=100 if "tools" in kwargs else 10)
+
+
+async def test_runs_warm_the_cache_then_share_one_prefix() -> None:
+    """The cache is written once before the parallel trials, which all reuse it."""
+    messages = _Messages()
+    api = cast(anthropic.AsyncAnthropic, SimpleNamespace(messages=messages))
+    tools: list[ToolParam] = [{"name": "get_profile", "description": "x", "input_schema": {}}]
+    tasks = load_tasks()[:3]
+    result = await run_model(api, "m", tools, "rules", tasks, trials=2, concurrency=4)
+
+    warm, *trials = messages.requests
+    assert warm["max_tokens"] == 0
+    assert len(trials) == 6
+    prefixes = {json.dumps([r["tools"], r["system"]]) for r in messages.requests}
+    assert len(prefixes) == 1
+    assert warm["system"][-1]["cache_control"] == {"type": "ephemeral"}
+    first = next(iter(result["tasks"].values()))["trials"][0]
+    assert first["cache_read_input_tokens"] == 4000

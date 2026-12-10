@@ -31,7 +31,7 @@ descriptions are tuned against numbers instead of intuition.
 ## Running it
 
 Needs Claude API access: `ant auth login`, or `ANTHROPIC_API_KEY` in the
-environment. A full run (2 models × 50 `core` tasks × 3 trials) costs about $2; with `--toolsets all,dm` (79 tasks, 44 tools) about $4.
+environment. A full run (2 models × 50 `core` tasks × 3 trials) costs about $0.50; with `--toolsets all,dm` (79 tasks, 44 tools) under $1. Almost all of each request is the same tool list and instructions, so the runner caches them: one warm-up request writes the cache before the parallel trials, and every trial reads it at a tenth of the price. Each trial records `cache_read_input_tokens`, so a run that stops hitting the cache shows in the results.
 
 ```bash
 uv run python -m evals.run --label baseline
@@ -77,7 +77,7 @@ code, which the unit tests cover with a fake client.
 in a client:
 
 ```bash
-uv run --env-file .env python -m evals.prompts_live   # TEST account only; about $1
+uv run --env-file .env python -m evals.prompts_live   # TEST account only; about $0.50
 ```
 
 It gets each prompt's text from the server, sends it to a real model and runs an
