@@ -6,7 +6,7 @@ descriptions are tuned against numbers instead of intuition.
 
 ## What it does
 
-- **75 tasks** in [`tasks.toml`](tasks.toml). 46 cover the `core` scenarios S1–S7:
+- **79 tasks** in [`tasks.toml`](tasks.toml). 50 cover the `core` scenarios S1–S7:
   what did I miss, replying to mentions, monitoring a topic, reading a thread,
   posting, getting to know an account, cleaning up. 29 cover the other toolsets
   (`social`, `feeds`, `lists`, `analytics`, `dm`), 5 to 8 each. About a third are traps between
@@ -22,7 +22,7 @@ descriptions are tuned against numbers instead of intuition.
   `--toolsets` (default `core`), with `tool_choice: auto`. Tasks of toolsets
   that are off are skipped. Running with `all,dm` checks that the extra tools
   do not pull the model away from the core ones. Bluesky is never called.
-- **Held-out split.** 19 tasks are marked `split = "test"`. Descriptions may be
+- **Held-out split.** 20 tasks are marked `split = "test"`. Descriptions may be
   improved by looking at failures on the other tasks only; the held-out number
   is the honest one.
 - It also counts the **tokens** that tool definitions and instructions add to
@@ -31,7 +31,7 @@ descriptions are tuned against numbers instead of intuition.
 ## Running it
 
 Needs Claude API access: `ant auth login`, or `ANTHROPIC_API_KEY` in the
-environment. A full run (2 models × 46 `core` tasks × 3 trials) costs about $2; with `--toolsets all,dm` (75 tasks, 43 tools) about $4.
+environment. A full run (2 models × 50 `core` tasks × 3 trials) costs about $2; with `--toolsets all,dm` (79 tasks, 44 tools) about $4.
 
 ```bash
 uv run python -m evals.run --label baseline

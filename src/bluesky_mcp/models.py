@@ -149,6 +149,35 @@ class Notification(_Model):
     text: Untrusted | None = None
 
 
+class PostReaction(_Model):
+    """Likes and reposts one of your posts got in a period."""
+
+    url: str
+    likes: int = 0
+    reposts: int = 0
+
+
+class CatchUpResult(_Model):
+    """What happened since a time, in one bounded summary."""
+
+    since: datetime
+    to_answer: list[Notification] = Field(
+        description="Mentions, replies and quotes you have not replied to, newest first."
+    )
+    to_answer_total: int
+    answered: int = Field(description="Mentions, replies and quotes you already replied to.")
+    new_followers: list[Author]
+    new_followers_total: int
+    likes: int
+    reposts: int
+    top_reacted: list[PostReaction] = Field(description="Your posts with the most reactions.")
+    timeline_highlights: list[Post] = Field(
+        description="Most engaged posts from accounts you follow."
+    )
+    timeline_scanned: int
+    truncated: bool = Field(description="True if the period had more than was read.")
+
+
 class ThreadNode(_Model):
     """A post in a thread with its replies (depth-limited)."""
 

@@ -75,7 +75,7 @@ def test_stdout_carries_only_json_rpc() -> None:
         assert msg["jsonrpc"] == "2.0"
         assert "error" not in msg
     assert responses[0]["result"]["serverInfo"]["name"] == "bluesky-mcp"
-    assert len(responses[1]["result"]["tools"]) == 6
+    assert len(responses[1]["result"]["tools"]) == 7
 
     # Logs went to stderr as JSON, and never contain the password.
     log_lines = [json.loads(line) for line in stderr.splitlines() if line.strip()]

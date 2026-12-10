@@ -83,6 +83,7 @@ The tables are generated from the server (`uv run python -m scripts.tool_docs`).
 | `search_posts` | `core` | `read_only` | read | Search public posts by text, with optional author, language, date and link-domain filters. |
 | `get_thread` | `core` | `read_only` | read | Read a whole thread: the post, its parent chain and replies, as a compact tree. |
 | `get_profile` | `core` | `read_only` | read | Get an account's profile, follow status in both directions and recent posts. |
+| `catch_up` | `core` | `read_only` | read | Summarize what you missed: mentions to answer, new followers, reactions, top posts. |
 | `prepare_post` | `core` | `write` | read | Prepare a post, thread, reply or quote and return a preview to show the user; publishes nothing. |
 | `publish_post` | `core` | `write` | write | Publish exactly what prepare_post previewed, by its preview_id; asks the user to confirm where supported. |
 | `like_post` | `core` | `write` | write | Like a post; does nothing if you already liked it. |

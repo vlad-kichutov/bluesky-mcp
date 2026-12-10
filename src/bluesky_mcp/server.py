@@ -18,6 +18,7 @@ from bluesky_mcp.resources import register_resources
 from bluesky_mcp.safety import AuditLog, PreviewStore, WriteBudget, WriteSafety
 from bluesky_mcp.schema import compact_input_schema
 from bluesky_mcp.tools.analytics import register_analytics_tools
+from bluesky_mcp.tools.catch_up import register_catch_up
 from bluesky_mcp.tools.dm import register_dm_tools
 from bluesky_mcp.tools.feeds import register_feed_tools
 from bluesky_mcp.tools.lists import register_list_tools
@@ -120,6 +121,7 @@ def build_server(
     kit = WriteKit(client, safety) if safety is not None else None
 
     register_read_tools(server, client)
+    register_catch_up(server, client)
     register_prompts(server, settings)
     register_resources(server, client, settings, safety)
     if safety is not None:

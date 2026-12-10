@@ -17,9 +17,9 @@ from tests.test_token_budget import model_visible_tools
 
 async def test_task_file_is_consistent(settings: Settings) -> None:
     tasks = load_tasks()
-    assert len(tasks) == 75
-    assert len({t.id for t in tasks}) == 75
-    assert sum(t.split == "test" for t in tasks) == 19
+    assert len(tasks) == 79
+    assert len({t.id for t in tasks}) == 79
+    assert sum(t.split == "test" for t in tasks) == 20
     scenarios = {"S1", "S2", "S3", "S4", "S5", "S6", "S7"} | {s.value for s in Toolset} - {"core"}
     assert {t.scenario for t in tasks} == scenarios
     assert all(t.toolset in {s.value for s in Toolset} for t in tasks)

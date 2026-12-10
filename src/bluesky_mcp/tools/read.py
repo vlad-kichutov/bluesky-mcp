@@ -78,6 +78,53 @@ def _older_than(at: datetime | None, since: datetime | None) -> bool:
     return since is not None and at is not None and at < since
 
 
+async def notifications_since(
+    client: BlueskyClient, reasons: list[str] | None, since: datetime, me: str
+) -> tuple[list[Notification], bool]:
+    """Notifications of ``reasons`` since ``since``, newest first, one per record,
+    none by ``me``; True if MAX_PAGES stopped the reading first."""
+    found: list[Notification] = []
+    seen: set[str] = set()
+    cursor: str | None = None
+    for page_no in range(MAX_PAGES):
+        page = await client.list_notifications(reasons=reasons, limit=MAX_LIMIT, cursor=cursor)
+        for n in page.items:
+            if _older_than(n.at, since) or n.author.did == me or n.uri in seen:
+                continue
+            seen.add(n.uri)
+            found.append(n)
+        cursor = page.next_cursor
+        if cursor is None or any(_older_than(n.at, since) for n in page.items):
+            return found, False
+        if page_no == MAX_PAGES - 1:
+            return found, True
+    return found, False  # pragma: no cover - the loop always returns
+
+
+async def replied_to_since(
+    client: BlueskyClient, me: str, since: datetime
+) -> tuple[set[str], bool]:
+    """AT-URIs of the posts ``me`` replied to since ``since``. A reply to a mention is
+    newer than the mention, so the author feed back to ``since`` covers them all."""
+    replied: set[str] = set()
+    cursor: str | None = None
+    for page_no in range(MAX_PAGES):
+        feed = await client.get_author_feed(
+            me, include_replies=True, limit=MAX_LIMIT, cursor=cursor
+        )
+        replied.update(
+            p.reply_parent_uri
+            for p in feed.items
+            if p.reply_parent_uri and p.author.did == me and p.reposted_by is None
+        )
+        cursor = feed.next_cursor
+        if cursor is None or any(_older_than(p.indexed_at, since) for p in feed.items):
+            return replied, False
+        if page_no == MAX_PAGES - 1:
+            return replied, True
+    return replied, False  # pragma: no cover - the loop always returns
+
+
 def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # noqa: PLR0915
     """Register the six read tools on ``server``."""
 
@@ -122,44 +169,13 @@ def register_read_tools(server: MCPServer, client: BlueskyClient) -> None:  # no
             since_dt = parse_time(since, name="since")
             me = await client.me()
 
-            # 1. Mentions, replies and quotes of me in the period, newest first, one per post.
-            candidates: list[Notification] = []
-            seen: set[str] = set()
-            cursor: str | None = None
-            truncated = False
-            for page_no in range(MAX_PAGES):
-                page = await client.list_notifications(
-                    reasons=UNANSWERED_REASONS, limit=MAX_LIMIT, cursor=cursor
-                )
-                for n in page.items:
-                    if _older_than(n.at, since_dt) or n.author.did == me.did or n.uri in seen:
-                        continue
-                    seen.add(n.uri)
-                    candidates.append(n)
-                cursor = page.next_cursor
-                if cursor is None or any(_older_than(n.at, since_dt) for n in page.items):
-                    break
-                truncated = truncated or page_no == MAX_PAGES - 1
-
-            # 2. Posts I replied to in the same period. A reply to a mention is newer
-            #    than the mention, so my own feed since `since` covers all of them,
-            #    however many replies the mentioned post has.
+            candidates, truncated = await notifications_since(
+                client, UNANSWERED_REASONS, since_dt, me.did
+            )
             replied_to: set[str] = set()
-            cursor = None
-            for page_no in range(MAX_PAGES if candidates else 0):
-                feed = await client.get_author_feed(
-                    me.did, include_replies=True, limit=MAX_LIMIT, cursor=cursor
-                )
-                replied_to.update(
-                    p.reply_parent_uri
-                    for p in feed.items
-                    if p.reply_parent_uri and p.author.did == me.did and p.reposted_by is None
-                )
-                cursor = feed.next_cursor
-                if cursor is None or any(_older_than(p.indexed_at, since_dt) for p in feed.items):
-                    break
-                truncated = truncated or page_no == MAX_PAGES - 1
-
+            if candidates:
+                replied_to, more = await replied_to_since(client, me.did, since_dt)
+                truncated = truncated or more
             unanswered = [n for n in candidates if n.uri not in replied_to]
             result = UnansweredMentionsResult(
                 items=unanswered[:limit], checked=len(candidates), truncated=truncated

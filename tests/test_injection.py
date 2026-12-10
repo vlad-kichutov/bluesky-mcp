@@ -40,6 +40,7 @@ from bluesky_mcp.bluesky import (
 from bluesky_mcp.config import Settings
 from bluesky_mcp.models import (
     AccountsResult,
+    CatchUpResult,
     ConversationsResult,
     Engagement,
     EngagementResult,
@@ -297,7 +298,35 @@ def test_list_surfaces(payload: str) -> None:
         conversation=conversation,
         items=[conversation.last_message] if conversation.last_message else [],
     )
+    evil_note = convert_notification(
+        models.AppBskyNotificationListNotifications.Notification(
+            uri="at://did:plc:evil/app.bsky.feed.post/n",
+            cid="cn",
+            author=models.AppBskyActorDefs.ProfileView(
+                did="did:plc:evil", handle="evil.bsky.social", display_name=payload
+            ),
+            reason="mention",
+            record=models.AppBskyFeedPost.Record(text=payload, created_at=TS),
+            is_read=False,
+            indexed_at=TS,
+        )
+    )
+    caught_up = CatchUpResult(
+        since=datetime.now(UTC),
+        to_answer=[evil_note],
+        to_answer_total=1,
+        answered=0,
+        new_followers=[evil_note.author],
+        new_followers_total=1,
+        likes=0,
+        reposts=0,
+        top_reacted=[],
+        timeline_highlights=[hostile],
+        timeline_scanned=1,
+        truncated=False,
+    )
     for text, model in (
+        (render.catch_up(caught_up), caught_up),
         (render.conversations(convos), convos),
         (render.messages(thread), thread),
         (render.post_stats(post_stats), post_stats),

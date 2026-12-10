@@ -35,6 +35,9 @@ All notable changes to this project are documented here. The format follows
   toolset). A prompt is listed only when the tools it uses are.
 - Resources `bluesky://me`, `bluesky://guide` and, with writes on,
   `bluesky://budget`.
+- `catch_up` (core, read-only): one bounded "what did I miss" summary with
+  mentions to answer, new followers, reactions to your posts and the most
+  engaged timeline posts.
 
 ### Changed
 

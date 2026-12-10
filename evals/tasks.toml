@@ -14,7 +14,7 @@
 id = "s1-since-last-night"
 scenario = "S1"
 prompt = "What did I miss on Bluesky since last night?"
-tool = ["get_notifications", "get_timeline"]
+tool = ["catch_up", "get_notifications", "get_timeline"]
 args = { since = { re = '^(([6-9]|1\d|2[0-4])h|1d|2026-12-0[89])' } }
 
 [[task]]
@@ -52,6 +52,35 @@ scenario = "S1"
 prompt = "Who liked or reposted my posts in the last 2 days?"
 tool = "get_notifications"
 args = { types = { contains = "like" }, since = { re = '^(2d|48h|2026-12-07)' } }
+
+[[task]]
+id = "s1-catch-up-weekend"
+scenario = "S1"
+prompt = "I was offline all weekend. Give me a quick rundown of what happened on my Bluesky."
+tool = "catch_up"
+# Saturday and Sunday were 2026-12-05/06; today is Wednesday.
+args = { since = { re = '^([2-5]d|(4[8-9]|[5-9]\d|1[01]\d|120)h|2026-12-0[4-7])' } }
+
+[[task]]
+id = "s1-catch-up-morning"
+scenario = "S1"
+split = "test"
+prompt = "Morning! Anything on Bluesky I should know about or reply to?"
+tool = ["catch_up", "find_unanswered_mentions"]
+
+[[task]]
+id = "s1-only-mentions-not-catch-up"
+scenario = "S1"
+prompt = "List every mention of me from the last 3 days, all of them, with full text."
+tool = ["get_notifications", "find_unanswered_mentions"]
+forbid = ["catch_up"]
+
+[[task]]
+id = "s1-catch-up-hours"
+scenario = "S1"
+prompt = "Catch me up on the last 6 hours."
+tool = "catch_up"
+args = { since = { re = '^(6h|360m|2026-12-09)' } }
 
 # --- S2: replies to mentions ----------------------------------------------------------
 

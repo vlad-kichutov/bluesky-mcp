@@ -26,6 +26,7 @@ EXPECTED_TOOLS = {
     "search_posts",
     "get_thread",
     "get_profile",
+    "catch_up",
 }
 PLACEHOLDER_ENV = {
     "BLUESKY_HANDLE": "smoke.bsky.social",

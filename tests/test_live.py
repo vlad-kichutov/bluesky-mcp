@@ -367,3 +367,14 @@ async def test_dm_reads(live_settings: Settings, live_client: AtprotoBlueskyClie
     else:
         assert result.structured_content is not None
         assert "items" in result.structured_content
+
+
+async def test_catch_up(live_settings: Settings, live_client: AtprotoBlueskyClient) -> None:
+    async with Client(build_server(live_settings, client=live_client)) as mcp:
+        result = await mcp.call_tool("catch_up", {"since": "7d"})
+    assert not result.is_error, result.content
+    assert result.structured_content is not None
+    assert result.structured_content["timeline_scanned"] >= 0
+    block = result.content[0]
+    assert isinstance(block, TextContent)
+    assert len(block.text) < 6_000

@@ -17,8 +17,8 @@ from bluesky_mcp.config import Mode, Settings, Toolset
 from bluesky_mcp.server import INSTRUCTIONS, build_server
 from tests.fakes import FakeBluesky
 
-CORE_CHAR_BUDGET = 10_000
-"""The 13 core tools plus instructions; about 4,300 tokens. Every client pays this."""
+CORE_CHAR_BUDGET = 11_000
+"""The 14 core tools plus instructions; about 4,500 tokens. Every client pays this."""
 TOOLSET_CHAR_BUDGET: dict[Toolset, int] = {
     Toolset.SOCIAL: 5_000,
     Toolset.FEEDS: 3_500,

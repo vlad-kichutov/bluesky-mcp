@@ -15,6 +15,7 @@ from bluesky_mcp.models import (
     Account,
     AccountsResult,
     Author,
+    CatchUpResult,
     Conversation,
     ConversationsResult,
     Embed,
@@ -143,6 +144,54 @@ def unanswered(result: UnansweredMentionsResult) -> str:
         return f"No unanswered mentions (checked {result.checked}).{note}"
     body = "\n\n".join(f"[{i}] {notification(n)}\n{n.uri}" for i, n in enumerate(result.items, 1))
     return f"{len(result.items)} unanswered (checked {result.checked}).{note}\n\n{body}"
+
+
+CATCH_UP_TEXT = 200
+"""Characters of each post or mention shown by catch_up; the full text is a call away."""
+
+
+def _short(value: Untrusted | None) -> str:
+    if value is None:
+        return ""
+    text = " ".join(value.untrusted.split())
+    if len(text) > CATCH_UP_TEXT:
+        text = text[: CATCH_UP_TEXT - 1] + "\u2026"
+    return wrap(text)
+
+
+def catch_up(r: CatchUpResult) -> str:
+    lines = [f"Since {r.since:%Y-%m-%d %H:%M} UTC:"]
+    if r.to_answer_total:
+        more = r.to_answer_total - len(r.to_answer)
+        lines.append(f"\nTo answer ({r.to_answer_total}; {r.answered} already answered):")
+        for i, n in enumerate(r.to_answer, 1):
+            lines.append(f"[{i}] {n.type} from {author(n.author)} {_time(n.at)}: {_short(n.text)}")
+            lines.append(f"    {n.url}")
+        if more:
+            lines.append(f"... and {more} more: find_unanswered_mentions lists them all.")
+    else:
+        lines.append(f"\nNothing to answer ({r.answered} already answered).")
+    if r.new_followers_total:
+        names = ", ".join(f"@{a.handle}" for a in r.new_followers)
+        more = r.new_followers_total - len(r.new_followers)
+        lines.append(
+            f"\nNew followers ({r.new_followers_total}): {names}"
+            + (f" and {more} more" if more else "")
+        )
+    lines.append(f"Likes: {r.likes}, reposts: {r.reposts}.")
+    for p in r.top_reacted:
+        lines.append(f"- {p.likes} likes, {p.reposts} reposts on {p.url}")
+    if r.timeline_highlights:
+        lines.append(
+            f"\nFrom your timeline (top {len(r.timeline_highlights)} of {r.timeline_scanned}):"
+        )
+        for p in r.timeline_highlights:
+            total = p.like_count + p.repost_count + p.reply_count + p.quote_count
+            lines.append(f"- {author(p.author)} ({total} reactions): {_short(p.text)}")
+            lines.append(f"  {p.url}")
+    if r.truncated:
+        lines.append("\nThe period had more activity than was read; narrow `since` for detail.")
+    return "\n".join(lines)
 
 
 def posts(result: PostsResult, *, empty: str = "No posts.") -> str:

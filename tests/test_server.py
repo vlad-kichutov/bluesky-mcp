@@ -20,6 +20,7 @@ READ_TOOLS = [
     "search_posts",
     "get_thread",
     "get_profile",
+    "catch_up",
 ]
 
 
