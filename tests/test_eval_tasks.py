@@ -13,8 +13,8 @@ import pytest
 from anthropic.types import ToolParam
 from evals.prompts_live import CASES, WRITES
 from evals.report import END, START, load_results, table, write_readme
-from evals.run import build_messages, run_model
-from evals.tasks import Call, Task, check_arg, load_tasks, score
+from evals.run import build_messages, run_model, runnable
+from evals.tasks import Call, Score, Task, check_arg, load_tasks, score
 from mcp import Client
 from mcp.types import TextContent
 
@@ -27,8 +27,9 @@ from tests.test_token_budget import model_visible_tools
 
 async def test_task_file_is_consistent(settings: Settings) -> None:
     tasks = load_tasks()
-    assert len(tasks) == 79
-    assert len({t.id for t in tasks}) == 79
+    assert len(tasks) == 83
+    assert len({t.id for t in tasks}) == 83
+    assert all(not t.tools for t in tasks if t.no_call)
     assert sum(t.split == "test" for t in tasks) == 20
     scenarios = {"S1", "S2", "S3", "S4", "S5", "S6", "S7"} | {s.value for s in Toolset} - {"core"}
     assert {t.scenario for t in tasks} == scenarios
@@ -183,3 +184,25 @@ async def test_runs_warm_the_cache_then_share_one_prefix() -> None:
     assert warm["system"][-1]["cache_control"] == {"type": "ephemeral"}
     first = next(iter(result["tasks"].values()))["trials"][0]
     assert first["cache_read_input_tokens"] == 4000
+
+
+def test_no_call_tasks() -> None:
+    quiet = task(tools=(), forbid=(), args={}, no_call=True)
+    assert score(quiet, []) == Score(True, True)
+    assert score(quiet, [Call("get_profile", {})]).detail == "expected no call, got get_profile"
+
+
+def test_public_runs_keep_tasks_whose_tools_exist() -> None:
+    timeline = task(id="timeline")
+    profile = task(id="profile", tools=("get_profile",), args={})
+    quiet = task(id="quiet", tools=(), forbid=(), args={}, public=True, no_call=True)
+    social = task(id="social", tools=("get_profile",), toolset="social")
+    mine = task(id="mine", tools=("get_profile",), args={}, account=True)
+    tasks = [timeline, profile, quiet, social, mine]
+    core = frozenset({"core"})
+    assert runnable(tasks, core, {"get_timeline", "get_profile"}, public=False) == [
+        timeline,
+        profile,
+        mine,
+    ]
+    assert runnable(tasks, core, {"get_profile"}, public=True) == [quiet, profile]

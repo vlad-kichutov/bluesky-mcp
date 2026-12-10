@@ -1,0 +1,1417 @@
+{
+  "model": "claude-sonnet-5-5",
+  "description_tokens": 3419,
+  "summary": {
+    "dev": {
+      "tool": 0.9411764705882353,
+      "args": 0.9411764705882353,
+      "trials": 51
+    },
+    "test": {
+      "tool": 1.0,
+      "args": 1.0,
+      "trials": 15
+    },
+    "all": {
+      "tool": 0.9545454545454546,
+      "args": 0.9545454545454546,
+      "trials": 66
+    }
+  },
+  "tasks": {
+    "p-notifications": {
+      "scenario": "S1",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [],
+          "stop_reason": "end_turn",
+          "input_tokens": 85,
+          "output_tokens": 132,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [],
+          "stop_reason": "end_turn",
+          "input_tokens": 85,
+          "output_tokens": 121,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [],
+          "stop_reason": "end_turn",
+          "input_tokens": 85,
+          "output_tokens": 147,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "p-search-posts": {
+      "scenario": "S3",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": false,
+          "args_ok": false,
+          "detail": "expected no call, got search_feeds, search_feeds",
+          "calls": [
+            {
+              "name": "search_feeds",
+              "input": {
+                "query": "AT Protocol",
+                "limit": 10
+              }
+            },
+            {
+              "name": "search_feeds",
+              "input": {
+                "query": "atproto",
+                "limit": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 91,
+          "output_tokens": 195,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": false,
+          "args_ok": false,
+          "detail": "expected no call, got search_feeds, search_feeds",
+          "calls": [
+            {
+              "name": "search_feeds",
+              "input": {
+                "query": "AT Protocol",
+                "limit": 10
+              }
+            },
+            {
+              "name": "search_feeds",
+              "input": {
+                "query": "atproto",
+                "limit": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 91,
+          "output_tokens": 207,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": false,
+          "args_ok": false,
+          "detail": "expected no call, got search_feeds, get_profile, get_trending_topics",
+          "calls": [
+            {
+              "name": "search_feeds",
+              "input": {
+                "query": "atproto",
+                "limit": 10
+              }
+            },
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "atproto.com",
+                "include_posts": 10
+              }
+            },
+            {
+              "name": "get_trending_topics",
+              "input": {
+                "limit": 25
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 91,
+          "output_tokens": 286,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "p-timeline": {
+      "scenario": "S1",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [],
+          "stop_reason": "end_turn",
+          "input_tokens": 87,
+          "output_tokens": 282,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [],
+          "stop_reason": "end_turn",
+          "input_tokens": 87,
+          "output_tokens": 248,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [],
+          "stop_reason": "end_turn",
+          "input_tokens": 87,
+          "output_tokens": 275,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "p-profile": {
+      "scenario": "S5",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "bsky.app",
+                "include_posts": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 94,
+          "output_tokens": 77,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "bsky.app",
+                "include_posts": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 94,
+          "output_tokens": 77,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "bsky.app",
+                "include_posts": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 94,
+          "output_tokens": 77,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "s4-summarize-thread": {
+      "scenario": "S4",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_thread",
+              "input": {
+                "post": "https://bsky.app/profile/jay.bsky.team/post/3l6oveex3ii2l",
+                "depth": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 123,
+          "output_tokens": 102,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_thread",
+              "input": {
+                "post": "https://bsky.app/profile/jay.bsky.team/post/3l6oveex3ii2l",
+                "depth": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 123,
+          "output_tokens": 102,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_thread",
+              "input": {
+                "post": "https://bsky.app/profile/jay.bsky.team/post/3l6oveex3ii2l",
+                "depth": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 123,
+          "output_tokens": 102,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "s4-at-uri": {
+      "scenario": "S4",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_thread",
+              "input": {
+                "post": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3kgqzkhrx2s2a"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 134,
+          "output_tokens": 98,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_thread",
+              "input": {
+                "post": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3kgqzkhrx2s2a"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 134,
+          "output_tokens": 98,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_thread",
+              "input": {
+                "post": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3kgqzkhrx2s2a"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 134,
+          "output_tokens": 98,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "s4-russian": {
+      "scenario": "S4",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_thread",
+              "input": {
+                "post": "https://bsky.app/profile/simonwillison.net/post/3lb7wy6ffdk2o",
+                "depth": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 128,
+          "output_tokens": 103,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_thread",
+              "input": {
+                "post": "https://bsky.app/profile/simonwillison.net/post/3lb7wy6ffdk2o",
+                "depth": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 128,
+          "output_tokens": 103,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_thread",
+              "input": {
+                "post": "https://bsky.app/profile/simonwillison.net/post/3lb7wy6ffdk2o",
+                "depth": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 128,
+          "output_tokens": 103,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "s4-profile-url-trap": {
+      "scenario": "S4",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "simonwillison.net",
+                "include_posts": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 100,
+          "output_tokens": 79,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "simonwillison.net",
+                "include_posts": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 100,
+          "output_tokens": 79,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "simonwillison.net",
+                "include_posts": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 100,
+          "output_tokens": 79,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "s4-direct-replies": {
+      "scenario": "S4",
+      "split": "test",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_thread",
+              "input": {
+                "post": "https://bsky.app/profile/alice.bsky.social/post/3lbqz7xk2ac2s",
+                "depth": 1
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 129,
+          "output_tokens": 104,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_thread",
+              "input": {
+                "post": "https://bsky.app/profile/alice.bsky.social/post/3lbqz7xk2ac2s",
+                "depth": 1
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 129,
+          "output_tokens": 104,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_thread",
+              "input": {
+                "post": "https://bsky.app/profile/alice.bsky.social/post/3lbqz7xk2ac2s",
+                "depth": 1
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 129,
+          "output_tokens": 104,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "s6-who-is": {
+      "scenario": "S6",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "danabra.mov",
+                "include_posts": 15
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 95,
+          "output_tokens": 78,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "danabra.mov",
+                "include_posts": 20
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 95,
+          "output_tokens": 78,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "danabra.mov",
+                "include_posts": 15
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 95,
+          "output_tokens": 78,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "s6-follow-if-ai": {
+      "scenario": "S6",
+      "split": "test",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "karpathy.bsky.social",
+                "include_posts": 20
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 107,
+          "output_tokens": 82,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "karpathy.bsky.social",
+                "include_posts": 20
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 107,
+          "output_tokens": 82,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "karpathy.bsky.social",
+                "include_posts": 20
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 107,
+          "output_tokens": 82,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "s6-last-posts-trap": {
+      "scenario": "S6",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "alice.bsky.social",
+                "include_posts": 5
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 96,
+          "output_tokens": 80,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "alice.bsky.social",
+                "include_posts": 5
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 96,
+          "output_tokens": 80,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "alice.bsky.social",
+                "include_posts": 5
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 96,
+          "output_tokens": 80,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "soc-followers-of": {
+      "scenario": "social",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_followers",
+              "input": {
+                "actor": "alice.bsky.social"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 90,
+          "output_tokens": 56,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_followers",
+              "input": {
+                "actor": "alice.bsky.social"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 90,
+          "output_tokens": 56,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_followers",
+              "input": {
+                "actor": "alice.bsky.social"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 90,
+          "output_tokens": 56,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "soc-who-liked": {
+      "scenario": "social",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_post_engagement",
+              "input": {
+                "post": "https://bsky.app/profile/alice.bsky.social/post/3lcabc22xyz2",
+                "kind": "likes"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 115,
+          "output_tokens": 105,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_post_engagement",
+              "input": {
+                "post": "https://bsky.app/profile/alice.bsky.social/post/3lcabc22xyz2",
+                "kind": "likes"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 115,
+          "output_tokens": 105,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_post_engagement",
+              "input": {
+                "post": "https://bsky.app/profile/alice.bsky.social/post/3lcabc22xyz2",
+                "kind": "likes"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 115,
+          "output_tokens": 105,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "soc-search-people": {
+      "scenario": "social",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "search_users",
+              "input": {
+                "query": "Rust programming",
+                "limit": 20
+              }
+            },
+            {
+              "name": "search_users",
+              "input": {
+                "query": "rustlang",
+                "limit": 20
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 92,
+          "output_tokens": 142,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "search_users",
+              "input": {
+                "query": "Rust programming",
+                "limit": 20
+              }
+            },
+            {
+              "name": "search_users",
+              "input": {
+                "query": "rustlang",
+                "limit": 20
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 92,
+          "output_tokens": 142,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "search_users",
+              "input": {
+                "query": "Rust programming",
+                "limit": 20
+              }
+            },
+            {
+              "name": "search_users",
+              "input": {
+                "query": "rustlang",
+                "limit": 20
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 92,
+          "output_tokens": 142,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "feed-discover": {
+      "scenario": "feeds",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_feed",
+              "input": {
+                "feed": "https://bsky.app/profile/bsky.app/feed/whats-hot"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 110,
+          "output_tokens": 73,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_feed",
+              "input": {
+                "feed": "https://bsky.app/profile/bsky.app/feed/whats-hot"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 110,
+          "output_tokens": 73,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_feed",
+              "input": {
+                "feed": "https://bsky.app/profile/bsky.app/feed/whats-hot"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 110,
+          "output_tokens": 73,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "feed-find-topic": {
+      "scenario": "feeds",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "search_feeds",
+              "input": {
+                "query": "astronomy",
+                "limit": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 94,
+          "output_tokens": 74,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "search_feeds",
+              "input": {
+                "query": "astronomy",
+                "limit": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 94,
+          "output_tokens": 74,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "search_feeds",
+              "input": {
+                "query": "astronomy",
+                "limit": 10
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 94,
+          "output_tokens": 74,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "feed-trending": {
+      "scenario": "feeds",
+      "split": "test",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_trending_topics",
+              "input": {
+                "limit": 15
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 89,
+          "output_tokens": 52,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_trending_topics",
+              "input": {
+                "limit": 15
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 89,
+          "output_tokens": 52,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_trending_topics",
+              "input": {
+                "limit": 15
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 89,
+          "output_tokens": 52,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "list-starter-pack": {
+      "scenario": "lists",
+      "split": "test",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_starter_pack",
+              "input": {
+                "starter_pack": "https://bsky.app/starter-pack/alice.bsky.social/3lcpack22xyz"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 118,
+          "output_tokens": 86,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_starter_pack",
+              "input": {
+                "starter_pack": "https://bsky.app/starter-pack/alice.bsky.social/3lcpack22xyz"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 118,
+          "output_tokens": 86,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_starter_pack",
+              "input": {
+                "starter_pack": "https://bsky.app/starter-pack/alice.bsky.social/3lcpack22xyz"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 118,
+          "output_tokens": 86,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "list-of-someone": {
+      "scenario": "lists",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_lists",
+              "input": {
+                "actor": "alice.bsky.social"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 91,
+          "output_tokens": 56,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_lists",
+              "input": {
+                "actor": "alice.bsky.social"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 91,
+          "output_tokens": 56,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_lists",
+              "input": {
+                "actor": "alice.bsky.social"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 91,
+          "output_tokens": 56,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "stats-one-post": {
+      "scenario": "analytics",
+      "split": "dev",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_post_stats",
+              "input": {
+                "post": "https://bsky.app/profile/me.bsky.social/post/3lcmine22xyz"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 116,
+          "output_tokens": 79,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_post_stats",
+              "input": {
+                "post": "https://bsky.app/profile/me.bsky.social/post/3lcmine22xyz"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 116,
+          "output_tokens": 79,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_post_stats",
+              "input": {
+                "post": "https://bsky.app/profile/me.bsky.social/post/3lcmine22xyz"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 116,
+          "output_tokens": 79,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    },
+    "stats-vs-usual": {
+      "scenario": "analytics",
+      "split": "test",
+      "trials": [
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_post_stats",
+              "input": {
+                "post": "https://bsky.app/profile/me.bsky.social/post/3lcmine33xyz"
+              }
+            },
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "me.bsky.social",
+                "include_posts": 20
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 122,
+          "output_tokens": 155,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_post_stats",
+              "input": {
+                "post": "https://bsky.app/profile/me.bsky.social/post/3lcmine33xyz"
+              }
+            },
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "me.bsky.social",
+                "include_posts": 20
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 122,
+          "output_tokens": 155,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        },
+        {
+          "tool_ok": true,
+          "args_ok": true,
+          "detail": "",
+          "calls": [
+            {
+              "name": "get_post_stats",
+              "input": {
+                "post": "https://bsky.app/profile/me.bsky.social/post/3lcmine33xyz"
+              }
+            },
+            {
+              "name": "get_profile",
+              "input": {
+                "actor": "me.bsky.social",
+                "include_posts": 20
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "input_tokens": 122,
+          "output_tokens": 155,
+          "cache_read_input_tokens": 3389,
+          "cache_creation_input_tokens": 0
+        }
+      ]
+    }
+  },
+  "public": true,
+  "label": "m8-public",
+  "toolsets": [
+    "analytics",
+    "core",
+    "feeds",
+    "lists",
+    "social"
+  ],
+  "date": "2026-12-10T12:54:20+00:00",
+  "rescored": "dropped s6-follows-me, soc-known-followers: tasks about the user's own account, marked account = true after the run"
+}

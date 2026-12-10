@@ -36,10 +36,18 @@ environment. A full run (2 models × 50 `core` tasks × 3 trials) costs about $0
 ```bash
 uv run python -m evals.run --label baseline
 uv run python -m evals.run --label baseline-all --toolsets all,dm
+uv run python -m evals.run --label public --public --toolsets all
 uv run python -m evals.run --label debug --model claude-haiku-5-5 --trials 1 --task s6-follow
 uv run python -m evals.report            # Markdown table of all results
 uv run python -m evals.report --readme   # update the table in the main README
 ```
+
+`--public` runs the server without an account (public mode, 13 tools with
+`all`). Tasks whose tools are missing there are skipped, and so are tasks
+marked `account = true`, which ask about the user's own account. Tasks marked
+`mode = "public"` run only there; with `no_call = true` the right answer is to
+call no tool, e.g. "any new notifications?" without an account. It costs about
+$0.20.
 
 Results are saved to `results/<label>-<model>.json` with every trial's tool
 calls, so failures can be inspected. The CI workflow `eval.yml` runs it by hand

@@ -50,6 +50,12 @@ class Task:
     history: tuple[Turn, ...]
     toolset: str = "core"
     """The tools it needs; the runner skips it when that toolset is off."""
+    public: bool = False
+    """Runs only with ``--public`` (no account); other tasks run there if their tools exist."""
+    account: bool = False
+    """Asks about the user's own account (who follows me): skipped with ``--public``."""
+    no_call: bool = False
+    """Right answer is to call no tool (e.g. asking for notifications without an account)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +99,9 @@ def load_tasks(path: Path = TASKS_FILE) -> list[Task]:
                 args=raw.get("args", {}),
                 history=history,
                 toolset=raw.get("toolset", "core"),
+                public=raw.get("mode") == "public",
+                account=bool(raw.get("account", False)),
+                no_call=bool(raw.get("no_call", False)),
             )
         )
     return tasks
@@ -103,6 +112,11 @@ def score(task: Task, calls: list[Call]) -> Score:
     forbidden = [c.name for c in calls if c.name in task.forbid]
     if forbidden:
         return Score(False, False, f"called forbidden {forbidden[0]}")
+    if task.no_call:
+        got = ", ".join(c.name for c in calls)
+        return (
+            Score(True, True) if not calls else Score(False, False, f"expected no call, got {got}")
+        )
     if not task.tools:  # any non-forbidden behaviour is fine
         return Score(True, True)
     call = next((c for c in calls if c.name in task.tools), None)

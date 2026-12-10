@@ -36,16 +36,25 @@ CLIENT_CONTEXT = (
     "The user's Bluesky account is @me.bsky.social."
 )
 """Stands in for what real clients add (date, user). Same for every task."""
+PUBLIC_CONTEXT = (
+    "\n\nContext from the client: today is 2026-12-09 (Wednesday). "
+    "The user has not connected a Bluesky account."
+)
+"""The same, for ``--public``: the server runs without an account."""
 
 # Placeholder credentials: the server only lists its tools and never logs in.
 _FAKE_ENV = {"BLUESKY_HANDLE": "me.bsky.social", "BLUESKY_APP_PASSWORD": "aaaa-bbbb-cccc-dddd"}
 
 
-async def server_tools(toolsets: str = "core") -> tuple[list[ToolParam], str, frozenset[str]]:
+async def server_tools(
+    toolsets: str = "core", *, public: bool = False
+) -> tuple[list[ToolParam], str, frozenset[str]]:
     """Tools and instructions as an MCP client would pass them to the model, and the
-    toolsets that are on."""
-    env = {**_FAKE_ENV, "BLUESKY_TOOLSETS": toolsets}
-    settings = load_settings(env).model_copy(update={"mode": Mode.FULL})
+    toolsets that are on. ``public``: no account, so read-only public tools."""
+    env = {**({} if public else _FAKE_ENV), "BLUESKY_TOOLSETS": toolsets}
+    settings = load_settings(env)
+    if not public:
+        settings = settings.model_copy(update={"mode": Mode.FULL})
     server = build_server(settings, client=cast(BlueskyClient, _NoBluesky()))
     async with Client(server) as client:
         tools = (await client.list_tools()).tools
@@ -92,14 +101,14 @@ def _turn_messages(turn: Turn, tool_id: str) -> list[MessageParam]:
     return [{"role": "user", "content": turn.text}]
 
 
-def cached_system(instructions: str) -> list[TextBlockParam]:
+def cached_system(system: str) -> list[TextBlockParam]:
     """The system prompt as one block with a cache breakpoint. Requests render tools,
     then system, so this caches both: the part every trial of a run shares. A
     task's messages come after the breakpoint and are never cached."""
     return [
         {
             "type": "text",
-            "text": instructions + CLIENT_CONTEXT,
+            "text": system,
             "cache_control": {"type": "ephemeral"},
         }
     ]
@@ -172,14 +181,16 @@ async def run_model(
     tasks: list[Task],
     trials: int,
     concurrency: int,
+    context: str = CLIENT_CONTEXT,
 ) -> dict[str, Any]:
     gate = asyncio.Semaphore(concurrency)
-    await warm_cache(client, model, tools, instructions)
+    system = instructions + context
+    await warm_cache(client, model, tools, system)
 
     async def one(task: Task) -> dict[str, Any]:
         async with gate:
             try:
-                return await run_trial(client, model, tools, instructions, task)
+                return await run_trial(client, model, tools, system, task)
             except anthropic.APIError as exc:  # recorded as a failed trial, run continues
                 return {"tool_ok": False, "args_ok": False, "detail": f"API error: {exc}"}
 
@@ -225,6 +236,21 @@ def print_failures(result: dict[str, Any]) -> None:
             print(f"  {task_id} [{task['split']}] {len(failed)}x: {details}")
 
 
+def runnable(
+    tasks: list[Task], toolsets: frozenset[str], tools: set[str], *, public: bool
+) -> list[Task]:
+    """The tasks this server can be scored on: their toolset is on and, without an
+    account, they are not about the user's account and a tool they expect exists."""
+    kept = [t for t in tasks if t.toolset in toolsets and t.public == public]
+    if public:
+        kept += [
+            t
+            for t in tasks
+            if not t.public and not t.account and t.toolset in toolsets and set(t.tools) & tools
+        ]
+    return kept
+
+
 async def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Run the tool-selection eval.")
     parser.add_argument("--label", required=True, help="Run name, e.g. baseline or after.")
@@ -235,6 +261,12 @@ async def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--toolsets", default="core", help="As BLUESKY_TOOLSETS, e.g. core or all,dm."
     )
+    parser.add_argument(
+        "--public",
+        action="store_true",
+        help="Run the server without an account (public mode): tasks whose tools are "
+        "missing are skipped, and public-only tasks run.",
+    )
     args = parser.parse_args(argv)
 
     for noisy in ("httpx", "httpx2"):  # one INFO line per request
@@ -242,14 +274,22 @@ async def main(argv: list[str] | None = None) -> None:
     tasks = load_tasks()
     if args.task:
         tasks = [t for t in tasks if t.id in set(args.task)]
-    tools, instructions, toolsets = await server_tools(args.toolsets)
-    tasks = [t for t in tasks if t.toolset in toolsets]
+    tools, instructions, toolsets = await server_tools(args.toolsets, public=args.public)
+    tasks = runnable(tasks, toolsets, {t["name"] for t in tools}, public=args.public)
     RESULTS_DIR.mkdir(exist_ok=True)
     async with anthropic.AsyncAnthropic() as client:
         for model in args.model or DEFAULT_MODELS:
             result = await run_model(
-                client, model, tools, instructions, tasks, args.trials, args.concurrency
+                client,
+                model,
+                tools,
+                instructions,
+                tasks,
+                args.trials,
+                args.concurrency,
+                context=PUBLIC_CONTEXT if args.public else CLIENT_CONTEXT,
             )
+            result["public"] = args.public
             result["label"] = args.label
             result["toolsets"] = sorted(toolsets)
             result["date"] = datetime.now(UTC).isoformat(timespec="seconds")
