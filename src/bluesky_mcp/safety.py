@@ -155,6 +155,11 @@ class WriteBudget:
         self._expire()
         return max(0, self.per_hour - len(self._spent))
 
+    def next_free_at(self) -> datetime | None:
+        """When the oldest write in the window expires; None if nothing is spent."""
+        self._expire()
+        return self._spent[0] + self.WINDOW if self._spent else None
+
     def reserve(self, n: int = 1) -> None:
         """Count ``n`` writes now, or raise if they do not fit in the budget."""
         if n > self.remaining():

@@ -163,6 +163,16 @@ Every tool returns compact text for the model plus `structuredContent` with an o
 Third-party text (posts, names, bios, alt text, link cards) is cleaned of invisible characters
 and wrapped as untrusted: `<untrusted>…</untrusted>` in text, `{"untrusted": "…"}` in JSON.
 
+## Resources
+
+Context a client can attach to a conversation. None of them contains a secret.
+
+| Resource | Lowest mode | What it holds |
+|---|---|---|
+| `bluesky://me` | `read_only` | Your account and counts, the mode, toolsets, confirmation rule and write budget (JSON). |
+| `bluesky://guide` | `read_only` | How to use the server safely: untrusted text, preview then publish, confirmation (Markdown). |
+| `bluesky://budget` | `write` | Writes left this hour and when the next one frees up (JSON). |
+
 ## Configuration
 
 All configuration comes from environment variables. Secrets are never tool arguments.

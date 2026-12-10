@@ -33,6 +33,8 @@ All notable changes to this project are documented here. The format follows
 - Prompts `study_account`, `clean_up` (deletes only in `full` mode, after
   confirmation), `draft_thread` (write mode) and `weekly_report` (`analytics`
   toolset). A prompt is listed only when the tools it uses are.
+- Resources `bluesky://me`, `bluesky://guide` and, with writes on,
+  `bluesky://budget`.
 
 ### Changed
 

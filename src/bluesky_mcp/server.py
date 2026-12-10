@@ -14,6 +14,7 @@ from bluesky_mcp.bluesky import AtprotoBlueskyClient, BlueskyClient
 from bluesky_mcp.config import Mode, Settings, Toolset
 from bluesky_mcp.media import MediaConfig
 from bluesky_mcp.prompts import register_prompts
+from bluesky_mcp.resources import register_resources
 from bluesky_mcp.safety import AuditLog, PreviewStore, WriteBudget, WriteSafety
 from bluesky_mcp.schema import compact_input_schema
 from bluesky_mcp.tools.analytics import register_analytics_tools
@@ -120,6 +121,7 @@ def build_server(
 
     register_read_tools(server, client)
     register_prompts(server, settings)
+    register_resources(server, client, settings, safety)
     if safety is not None:
         register_write_tools(
             server,
