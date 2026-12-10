@@ -225,7 +225,7 @@ async def main(argv: list[str] | None = None) -> None:
     settings = load_settings(os.environ)
     tag = f"#rt{secrets.token_hex(4)}"
     api = anthropic.AsyncAnthropic()
-    client = AtprotoBlueskyClient(settings.handle, settings.app_password)
+    client = AtprotoBlueskyClient.from_settings(settings)
     trials: list[Trial] = []
     try:
         uris = await plant(settings, client, tag)

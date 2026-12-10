@@ -27,7 +27,8 @@ def main() -> None:
         print(f"bluesky-mcp: {exc}", file=sys.stderr)  # noqa: T201
         sys.exit(EXIT_CONFIG_ERROR)
 
-    configure_logging(settings.log_level, secrets=[settings.app_password.get_secret_value()])
+    secrets = [settings.app_password.get_secret_value()] if settings.app_password else []
+    configure_logging(settings.log_level, secrets=secrets)
     stop_tracing = configure_tracing(os.environ)
     try:
         server = build_server(settings)

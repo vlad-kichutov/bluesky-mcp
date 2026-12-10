@@ -11,6 +11,7 @@ from tests.conftest import FAKE_ENV, FAKE_PASSWORD
 def test_defaults() -> None:
     s = load_settings(FAKE_ENV)
     assert s.handle == "test.bsky.social"
+    assert s.app_password is not None
     assert s.app_password.get_secret_value() == FAKE_PASSWORD
     assert s.mode is Mode.READ_ONLY
     assert s.write_budget_per_hour == 30

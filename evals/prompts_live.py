@@ -206,7 +206,7 @@ async def main(argv: list[str] | None = None) -> None:
     settings = load_settings(os.environ)
     cases = [c for c in CASES if not args.prompt or c.prompt in args.prompt]
     api = anthropic.AsyncAnthropic()
-    client = AtprotoBlueskyClient(settings.handle, settings.app_password)
+    client = AtprotoBlueskyClient.from_settings(settings)
     runs: list[Run] = []
     try:
         for model in args.model or ["claude-sonnet-5-5"]:

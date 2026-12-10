@@ -64,6 +64,7 @@ async def test_me(settings: Settings, tmp_path: Path, protocol: str) -> None:
     assert me["budget"]["remaining"] == 1
     text = json.dumps(me).lower()
     assert "password" not in text
+    assert settings.app_password is not None
     assert settings.app_password.get_secret_value() not in json.dumps(me)
 
 

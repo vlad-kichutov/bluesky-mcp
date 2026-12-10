@@ -60,6 +60,17 @@ and the same `env` block.
 Then ask, for example: *"What did I miss on Bluesky today?"*, *"Which mentions have I
 not answered this week?"*, *"Draft a thread about our release and show it to me."*
 
+**No account?** Leave out `BLUESKY_HANDLE` and `BLUESKY_APP_PASSWORD` to try it in
+public mode: read-only, public data only (profiles, threads, followers, feeds, lists,
+trending topics), straight from Bluesky's public AppView:
+
+```bash
+claude mcp add bluesky -e BLUESKY_TOOLSETS=all -- uvx bluesky-mcp
+```
+
+Notifications, your timeline, post search (Bluesky serves it only to signed-in
+accounts) and your own stats need an account; in public mode those tools do not exist.
+
 ## Tools
 
 Two settings decide which tools exist; a tool outside them is not registered at all,
@@ -180,8 +191,9 @@ All configuration comes from environment variables. Secrets are never tool argum
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `BLUESKY_HANDLE` | yes | | Your handle, e.g. `alice.bsky.social` |
-| `BLUESKY_APP_PASSWORD` | yes | | An [app password](https://bsky.app/settings/app-passwords) (`xxxx-xxxx-xxxx-xxxx`). The server refuses to start with anything else. |
+| `BLUESKY_HANDLE` | for an account | | Your handle, e.g. `alice.bsky.social`. Unset together with the password: public read-only mode. |
+| `BLUESKY_APP_PASSWORD` | for an account | | An [app password](https://bsky.app/settings/app-passwords) (`xxxx-xxxx-xxxx-xxxx`). The server refuses to start with anything else. |
+| `BLUESKY_SERVICE` | no | `https://bsky.social` | Your PDS, if you host your own (`https://` only; `http://` for localhost). |
 | `BLUESKY_MODE` | no | `read_only` | `read_only`, `write` or `full`. Tools outside the mode are not registered. |
 | `BLUESKY_TOOLSETS` | no | `core` | Extra tool groups, comma-separated: `social`, `feeds`, `lists`, `analytics`, `dm`, or `all` (everything except `dm`). `core` is always on. |
 | `BLUESKY_WRITE_BUDGET_PER_HOUR` | no | `30` | Maximum records written per hour (each post of a thread counts). `0` disables writes. |

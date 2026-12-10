@@ -17,7 +17,7 @@ from mcp.types import CallToolResult
 from pydantic import Field
 
 from bluesky_mcp import render
-from bluesky_mcp.bluesky import BlueskyClient
+from bluesky_mcp.bluesky import AccountRequiredError, BlueskyClient
 from bluesky_mcp.models import Engagement, MyStats, Post, PostStats, TopPost
 from bluesky_mcp.tools.common import resolve_post_uri, tool_result
 from bluesky_mcp.tools.errors import translate_errors
@@ -158,8 +158,11 @@ def register_analytics_tools(server: MCPServer, client: BlueskyClient) -> None:
                 age_hours=round(age, 1) if age is not None else None,
                 per_hour=round(e.total / age, 2) if age else None,
             )
-            me = await client.me()
-            if found.author.did == me.did:
+            try:
+                me = await client.me()
+            except AccountRequiredError:  # public mode: no "your posts" to compare with
+                me = None
+            if me is not None and found.author.did == me.did:
                 recent = await client.get_author_feed(
                     me.did, include_replies=False, limit=BASELINE_POSTS, cursor=None
                 )

@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from mcp.server.mcpserver.exceptions import ToolError
 
 from bluesky_mcp.bluesky import (
+    AccountRequiredError,
     AuthError,
     BlueskyError,
     InvalidRequestError,
@@ -36,6 +37,8 @@ def to_tool_error(exc: Exception) -> ToolError:  # noqa: PLR0911
             return ToolError(f"Not found: {exc} Check the reference and try again.")
         case RateLimitedError():
             return ToolError(f"{exc} Do not retry immediately.")
+        case AccountRequiredError():
+            return ToolError(f"Not available: {exc}")
         case ScopeError():
             return ToolError(f"Not allowed: {exc}")
         case AuthError():

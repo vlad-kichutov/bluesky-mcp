@@ -34,14 +34,17 @@ pytestmark = [pytest.mark.live, pytest.mark.asyncio(loop_scope="module")]
 @pytest.fixture(scope="module")
 def live_settings() -> Settings:
     try:
-        return load_settings(os.environ)
+        settings = load_settings(os.environ)
     except ConfigError as exc:
         pytest.skip(f"live tests need a test account in env: {exc}")
+    if settings.public:
+        pytest.skip("live tests need a test account in env (BLUESKY_HANDLE)")
+    return settings
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def live_client(live_settings: Settings) -> AsyncIterator[AtprotoBlueskyClient]:
-    client = AtprotoBlueskyClient(live_settings.handle, live_settings.app_password)
+    client = AtprotoBlueskyClient.from_settings(live_settings)
     yield client
     await client.aclose()
 
@@ -378,3 +381,26 @@ async def test_catch_up(live_settings: Settings, live_client: AtprotoBlueskyClie
     block = result.content[0]
     assert isinstance(block, TextContent)
     assert len(block.text) < 6_000
+
+
+async def test_public_mode_needs_no_account() -> None:
+    """Public mode reads the public AppView with no credentials at all."""
+    settings = load_settings({"BLUESKY_TOOLSETS": "all"})
+    client = AtprotoBlueskyClient.from_settings(settings)
+    try:
+        async with Client(build_server(settings, client=client)) as mcp:
+            profile = await mcp.call_tool("get_profile", {"actor": "bsky.app", "include_posts": 1})
+            followers = await mcp.call_tool("get_followers", {"actor": "bsky.app", "limit": 2})
+            known = await mcp.call_tool(
+                "get_followers", {"actor": "bsky.app", "which": "known_followers"}
+            )
+    finally:
+        await client.aclose()
+    assert not profile.is_error, profile.content
+    assert profile.structured_content is not None
+    assert profile.structured_content["profile"]["handle"] == "bsky.app"
+    assert not followers.is_error, followers.content
+    assert known.is_error
+    block = known.content[0]
+    assert isinstance(block, TextContent)
+    assert "needs a Bluesky account" in block.text

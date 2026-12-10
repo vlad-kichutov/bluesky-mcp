@@ -7,7 +7,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, TypeVar
 
-from bluesky_mcp.bluesky import InvalidRequestError, NotFoundError, UpstreamError
+from bluesky_mcp.bluesky import (
+    ACCOUNT_HINT,
+    AccountRequiredError,
+    InvalidRequestError,
+    NotFoundError,
+    UpstreamError,
+)
 from bluesky_mcp.models import (
     Account,
     AccountsResult,
@@ -134,6 +140,8 @@ def _paginate(items: list[T], limit: int, cursor: str | None) -> tuple[list[T], 
 class FakeBluesky:
     """In-memory implementation of the ``BlueskyClient`` protocol."""
 
+    public: bool = False
+    """Public mode: no account, so me() fails as the real client's does."""
     notifications: list[Notification] = field(default_factory=list[Notification])
     timeline: list[Post] = field(default_factory=list[Post])
     search_results: list[Post] = field(default_factory=list[Post])
@@ -190,6 +198,8 @@ class FakeBluesky:
 
     async def me(self) -> Me:
         self._record("me")
+        if self.public:
+            raise AccountRequiredError(ACCOUNT_HINT)
         return ME
 
     async def resolve_handle(self, handle: str) -> str:

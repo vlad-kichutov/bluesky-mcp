@@ -38,6 +38,7 @@ from opentelemetry import trace
 from opentelemetry.trace import Span, SpanKind, StatusCode
 from pydantic import SecretStr
 
+from bluesky_mcp.config import DEFAULT_SERVICE, PUBLIC_APPVIEW, Settings
 from bluesky_mcp.models import (
     Account,
     AccountsResult,
@@ -115,6 +116,16 @@ class BlueskyError(Exception):
 
 class AuthError(BlueskyError):
     """Login failed or the session is no longer valid."""
+
+
+class AccountRequiredError(BlueskyError):
+    """Public mode has no account, and this call needs one."""
+
+
+ACCOUNT_HINT = (
+    "This needs a Bluesky account, and the server runs in public mode without one. "
+    "To use it, set BLUESKY_HANDLE and BLUESKY_APP_PASSWORD and restart the server."
+)
 
 
 class ScopeError(BlueskyError):
@@ -394,16 +405,20 @@ class AtprotoBlueskyClient:
 
     def __init__(
         self,
-        handle: str,
-        app_password: SecretStr,
+        handle: str | None,
+        app_password: SecretStr | None,
         *,
-        client_factory: Callable[[], AsyncClient] = AsyncClient,
+        service: str = DEFAULT_SERVICE,
+        client_factory: Callable[[str], AsyncClient] = AsyncClient,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         max_rate_limit_wait: float = 30.0,
         retries: int = 2,
     ) -> None:
+        if (handle is None) != (app_password is None):
+            raise ValueError("give both handle and app_password, or neither for public mode")
         self._handle = handle
         self._password = app_password
+        self._service = service
         self._factory = client_factory
         self._sleep = sleep
         self._max_wait = max_rate_limit_wait
@@ -411,6 +426,17 @@ class AtprotoBlueskyClient:
         self._client: AsyncClient | None = None
         self._me: Me | None = None
         self._lock = asyncio.Lock()
+        self._chat_lock = asyncio.Lock()
+        self._chat_proxy: tuple[AsyncClient, AsyncClient] | None = None  # (session, its clone)
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> AtprotoBlueskyClient:
+        """The client for ``settings``: logged in to the user's PDS, or public."""
+        return cls(settings.handle, settings.app_password, service=settings.service)
+
+    @property
+    def public(self) -> bool:
+        return self._handle is None
 
     # -- session --
 
@@ -419,7 +445,9 @@ class AtprotoBlueskyClient:
             return await self._do_login()
 
     async def _do_login(self) -> AsyncClient:
-        client = self._factory()
+        if self._handle is None or self._password is None:
+            return self._factory(PUBLIC_APPVIEW)  # public mode: nothing to log in to
+        client = self._factory(self._service)
         try:
             profile = await client.login(self._handle, self._password.get_secret_value())
         except AtProtocolError as exc:
@@ -517,7 +545,7 @@ class AtprotoBlueskyClient:
                     raise _unreachable(write=not retry_network) from None
                 await self._sleep(0.5 * 2**attempt)
             except (UnauthorizedError, TokenRefreshError, LoginRequiredError) as exc:
-                _reject_scope(exc)
+                self._reject_unauthorized(exc)
                 if relogged:
                     raise AuthError(f"Bluesky session is not valid. {LOGIN_HINT}") from None
                 relogged = True
@@ -543,12 +571,22 @@ class AtprotoBlueskyClient:
                 raise UpstreamError("Bluesky returned an unexpected error.") from None
             attempt += 1
 
+    def _reject_unauthorized(self, exc: Exception) -> None:
+        """Errors that logging in again cannot fix: raise them right away."""
+        if self.public:  # the public AppView refuses calls that need an account
+            raise AccountRequiredError(ACCOUNT_HINT) from None
+        _reject_scope(exc)
+
     async def aclose(self) -> None:
-        """Close the HTTP connection pool. The next call logs in again."""
+        """Close the HTTP connection pools. The next call logs in again."""
         async with self._lock:
             if self._client is not None:
                 await _close_quietly(self._client)
                 self._client = None
+        async with self._chat_lock:
+            if self._chat_proxy is not None:
+                await _close_quietly(self._chat_proxy[1])
+                self._chat_proxy = None
 
     @staticmethod
     def _rate_limit_wait(reset_at: datetime | None) -> float | None:
@@ -559,6 +597,8 @@ class AtprotoBlueskyClient:
     # -- API --
 
     async def me(self) -> Me:
+        if self.public:
+            raise AccountRequiredError(ACCOUNT_HINT)
         await self._session()
         assert self._me is not None  # noqa: S101 - set by _login
         return self._me
@@ -1030,12 +1070,30 @@ class AtprotoBlueskyClient:
         self, name: str, op: Callable[[AsyncClient], Awaitable[T]], *, write: bool = False
     ) -> T:
         """A call to the chat service, through the PDS proxy."""
+
+        async def through_proxy(client: AsyncClient) -> T:
+            return await op(await self._chat_client(client))
+
         try:
-            return await self._call(
-                name, lambda c: op(c.with_bsky_chat_proxy()), retry_network=not write
-            )
+            return await self._call(name, through_proxy, retry_network=not write)
         except ScopeError:
             raise ScopeError(DM_HINT) from None
+
+    async def _chat_client(self, client: AsyncClient) -> AsyncClient:
+        """The chat-proxy clone of the session client, made once per session.
+
+        A clone opens its own connection pool, so a new clone per call would leave
+        one open pool behind every DM call. The clone of a replaced session is
+        closed here, and the current one in ``aclose``.
+        """
+        async with self._chat_lock:
+            if self._chat_proxy is not None and self._chat_proxy[0] is client:
+                return self._chat_proxy[1]
+            if self._chat_proxy is not None:
+                await _close_quietly(self._chat_proxy[1])
+            proxy = client.with_bsky_chat_proxy()
+            self._chat_proxy = (client, proxy)
+            return proxy
 
     async def _my_did(self) -> str:
         return (await self.me()).did

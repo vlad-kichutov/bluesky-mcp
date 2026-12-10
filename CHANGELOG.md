@@ -38,11 +38,21 @@ All notable changes to this project are documented here. The format follows
 - `catch_up` (core, read-only): one bounded "what did I miss" summary with
   mentions to answer, new followers, reactions to your posts and the most
   engaged timeline posts.
+- Public mode: with no `BLUESKY_HANDLE` and `BLUESKY_APP_PASSWORD` the server
+  reads public data through Bluesky's public AppView, read-only. Tools that need
+  an account (notifications, timeline, post search, catch_up, saved feeds,
+  bookmarks, your own stats) are not registered.
+- `BLUESKY_SERVICE` points the server at a self-hosted PDS.
 
 ### Changed
 
 - Posts are written with `applyWrites`, so a post and its reply and quote
   settings land together. The write budget counts these settings as records.
+
+### Fixed
+
+- Each direct-message call opened a new connection pool and never closed it.
+  The chat client is now made once per session and closed with it.
 
 ## [0.1.0] - 2026-12-09
 

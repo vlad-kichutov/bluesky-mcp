@@ -62,12 +62,22 @@ def _confirmation(settings: Settings) -> str:
     )
 
 
+def _public_note(settings: Settings) -> str:
+    if not settings.public:
+        return ""
+    return (
+        "\n\nThere is no account: this is **public mode**, reading public data only."
+        "\nNotifications, the timeline, post search and your own stats need an account"
+        "\n(BLUESKY_HANDLE and BLUESKY_APP_PASSWORD)."
+    )
+
+
 def guide(settings: Settings) -> str:
     toolsets = ", ".join(t.value for t in sorted(settings.toolsets))
     return f"""# Using bluesky-mcp safely
 
 This server runs in **{settings.mode.value}** mode with the toolsets **{toolsets}**.
-Tools outside them do not exist for this session.
+Tools outside them do not exist for this session.{_public_note(settings)}
 
 ## Reading
 
@@ -99,32 +109,34 @@ Tools outside them do not exist for this session.
 def register_resources(
     server: MCPServer, client: BlueskyClient, settings: Settings, safety: WriteSafety | None
 ) -> None:
-    @server.resource(
-        "bluesky://me",
-        title="My account",
-        description="Your account, this server's mode and toolsets, and the write budget.",
-        mime_type=JSON,
-    )
-    async def me() -> str:
-        try:
-            who = await client.me()
-            profile = await client.get_profile(who.did)
-        except BlueskyError as exc:
-            logger.info("resource error", extra={"error_type": type(exc).__name__})
-            raise ResourceError(f"Could not read your profile: {exc}") from None
-        info = MeInfo(
-            did=who.did,
-            handle=who.handle,
-            display_name=profile.display_name.untrusted if profile.display_name else None,
-            followers=profile.followers_count,
-            following=profile.follows_count,
-            posts=profile.posts_count,
-            mode=settings.mode,
-            toolsets=sorted(settings.toolsets),
-            confirmation=_confirmation(settings),
-            budget=budget_of(safety) if safety else None,
+    if not settings.public:
+
+        @server.resource(
+            "bluesky://me",
+            title="My account",
+            description="Your account, this server's mode and toolsets, and the write budget.",
+            mime_type=JSON,
         )
-        return info.model_dump_json(indent=2)
+        async def me() -> str:
+            try:
+                who = await client.me()
+                profile = await client.get_profile(who.did)
+            except BlueskyError as exc:
+                logger.info("resource error", extra={"error_type": type(exc).__name__})
+                raise ResourceError(f"Could not read your profile: {exc}") from None
+            info = MeInfo(
+                did=who.did,
+                handle=who.handle,
+                display_name=profile.display_name.untrusted if profile.display_name else None,
+                followers=profile.followers_count,
+                following=profile.follows_count,
+                posts=profile.posts_count,
+                mode=settings.mode,
+                toolsets=sorted(settings.toolsets),
+                confirmation=_confirmation(settings),
+                budget=budget_of(safety) if safety else None,
+            )
+            return info.model_dump_json(indent=2)
 
     @server.resource(
         "bluesky://guide",
