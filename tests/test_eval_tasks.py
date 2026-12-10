@@ -7,11 +7,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from evals.prompts_live import CASES, WRITES
 from evals.report import END, START, load_results, table, write_readme
 from evals.run import build_messages
 from evals.tasks import Call, Task, check_arg, load_tasks, score
+from mcp import Client
 
-from bluesky_mcp.config import Settings, Toolset
+from bluesky_mcp.config import Mode, Settings, Toolset
+from bluesky_mcp.server import build_server
+from tests.fakes import FakeBluesky
 from tests.test_token_budget import model_visible_tools
 
 
@@ -116,3 +120,17 @@ def test_report_skips_redteam_results(tmp_path: Path) -> None:
     (tmp_path / "x-m.json").write_text(json.dumps(run))
     (tmp_path / "redteam-20261209T000000Z.json").write_text(json.dumps({"tag": "#rt"}))
     assert load_results(tmp_path) == [run]
+
+
+async def test_live_prompt_cases_match_the_server(settings: Settings) -> None:
+    """Every prompt has a live case, and each case's arguments and tools exist."""
+    full = settings.model_copy(update={"mode": Mode.FULL, "toolsets": frozenset(Toolset)})
+    async with Client(build_server(full, client=FakeBluesky())) as c:
+        prompts = {p.name for p in (await c.list_prompts()).prompts}
+        tools = {t.name for t in (await c.list_tools()).tools}
+        for case in CASES:
+            await c.get_prompt(case.prompt, case.args)
+    assert {case.prompt for case in CASES} == prompts
+    assert all(case.expect <= tools for case in CASES)
+    writes = {t for t in tools if t not in WRITES}
+    assert "send_message" not in writes and "delete_list" not in writes

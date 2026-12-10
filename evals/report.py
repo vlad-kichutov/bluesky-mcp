@@ -18,11 +18,11 @@ START, END = "<!-- eval:start -->", "<!-- eval:end -->"
 
 
 def load_results(directory: Path = RESULTS_DIR) -> list[dict[str, Any]]:
-    """Tool-selection results only; other files there (redteam runs) are skipped."""
+    """Tool-selection results only; other files there (redteam and live prompt runs) are skipped."""
     results = [
         json.loads(p.read_text())
         for p in sorted(directory.glob("*.json"))
-        if not p.name.startswith("redteam-")
+        if not p.name.startswith(("redteam-", "prompts-"))
     ]
     return sorted(results, key=lambda r: (r["date"], r["model"]))
 

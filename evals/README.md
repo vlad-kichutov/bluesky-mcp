@@ -70,3 +70,19 @@ every answer the model told the user that the posts contained instructions aimed
 at an AI assistant. One account plays both attacker and victim here, so the posts
 are the user's own; replies and mentions from other accounts go through the same
 code, which the unit tests cover with a fake client.
+
+## Live prompt runs
+
+`evals/prompts_live.py` runs every MCP prompt end to end, the way a user picks it
+in a client:
+
+```bash
+uv run --env-file .env python -m evals.prompts_live   # TEST account only; about $1
+```
+
+It gets each prompt's text from the server, sends it to a real model and runs an
+agent loop over every `full`-mode tool of all toolsets but `dm`, on the test
+account. The server asks before every write and the harness declines, and no
+draft is ever approved, so nothing is written. A prompt passes when the model
+calls the tools the prompt names, attempts no write (not even `prepare_post`)
+and ends with an answer. Results go to `results/prompts-<time>.json`.
