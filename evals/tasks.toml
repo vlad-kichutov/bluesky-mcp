@@ -58,8 +58,9 @@ id = "s1-catch-up-weekend"
 scenario = "S1"
 prompt = "I was offline all weekend. Give me a quick rundown of what happened on my Bluesky."
 tool = "catch_up"
-# Saturday and Sunday were 2026-12-05/06; today is Wednesday.
-args = { since = { re = '^([2-5]d|(4[8-9]|[5-9]\d|1[01]\d|120)h|2026-12-0[4-7])' } }
+# Saturday and Sunday were 2026-12-05/06; today is Wednesday. Any period from
+# Saturday (4d) up to a week back covers the weekend.
+args = { since = { re = '^([4-7]d|(9[6-9]|1[0-6]\d)h|2026-12-0[3-6])' } }
 
 [[task]]
 id = "s1-catch-up-morning"

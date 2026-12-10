@@ -1,0 +1,169 @@
+[
+  {
+    "prompt": "daily_digest",
+    "model": "claude-sonnet-5-5",
+    "calls": [
+      {
+        "name": "get_notifications",
+        "input": {
+          "since": "7d",
+          "limit": 50
+        }
+      },
+      {
+        "name": "get_timeline",
+        "input": {
+          "since": "7d",
+          "limit": 50
+        }
+      },
+      {
+        "name": "find_unanswered_mentions",
+        "input": {
+          "since": "7d"
+        }
+      }
+    ],
+    "write_attempts": [],
+    "missing": [],
+    "answer": "**Your Bluesky digest for the last 7 days**\n\n**Notifications:** You have none. That means no mentions, replies, quotes, new followers, likes or reposts.\n\n**Notable timeline posts:** The timeline had only 7 posts, and all of them were reposted by @bsky.app.\n1. @safety.bsky.app: Follows now override moderation lists. Before, a modlist could block or mute people you follow. https://bsky.app/profile/safety.bsky.app/post/3n4b6uxgjns2q\n2. @alexbenzer.com: Bluesky is working on polls, and he asks whether you need an exact end time or simple durations. https://bsky.app/profile/alexbenzer.com/post/3n4bffru5ek2l\n3. @joshuajfriedman.com: He is moving to a new role as Bluesky's first head of community. https://bsky.app/profile/joshuajfriedman.com/post/3n3zhqonduc2a\n4. @anthonyhurd.bsky.social: His painting \"You have this hold over me\" blew up on Reddit. It has about 14.6k likes. https://bsky.app/profile/anthonyhurd.bsky.social/post/3n3xxwarnlc2w\n5. @edwardodell.bsky.social: \"Doing it right this year\", an image post with about 6k likes. https://bsky.app/profile/edwardodell.bsky.social/post/3n43cnqecdk2z\n6. @cpsc.gov: \"Water your Christmas tree.\" https://bsky.app/profile/cpsc.gov/post/3n46h5zlywc2y\n7. @bsky.app: A post about the first Bluesky user to appear on The Fall and Rise of Reggie Dinkins. https://bsky.app/profile/bsky.app/post/3n46ds64z7k2a\n\n**Needs your reply:** Nothing. The poll question from @alexbenzer.com is open to anyone who wants to answer it.",
+    "stop_reason": "end_turn",
+    "input_tokens": 6,
+    "output_tokens": 844,
+    "cache_read_tokens": 9326,
+    "cache_write_tokens": 11417
+  },
+  {
+    "prompt": "reply_to_mentions",
+    "model": "claude-sonnet-5-5",
+    "calls": [
+      {
+        "name": "find_unanswered_mentions",
+        "input": {
+          "since": "7d"
+        }
+      }
+    ],
+    "write_attempts": [],
+    "missing": [],
+    "answer": "There are no unanswered mentions, replies or quotes from the last 7 days, so I have nothing to draft and I've published nothing.\n\nI can check a longer window, like 14 or 30 days. I could also look through your notifications for likes, reposts and follows.",
+    "stop_reason": "end_turn",
+    "input_tokens": 6,
+    "output_tokens": 138,
+    "cache_read_tokens": 18404,
+    "cache_write_tokens": 364
+  },
+  {
+    "prompt": "study_account",
+    "model": "claude-sonnet-5-5",
+    "calls": [
+      {
+        "name": "get_profile",
+        "input": {
+          "actor": "bsky.app",
+          "include_posts": 20
+        }
+      },
+      {
+        "name": "search_posts",
+        "input": {
+          "query": "*",
+          "author": "bsky.app",
+          "sort": "top",
+          "limit": 10
+        }
+      },
+      {
+        "name": "get_followers",
+        "input": {
+          "actor": "bsky.app",
+          "which": "known_followers"
+        }
+      }
+    ],
+    "write_attempts": [],
+    "missing": [],
+    "answer": "**Who they are:** @bsky.app is the official Bluesky company account. It has about 36.1M followers, follows 60 accounts, and has posted 931 times. Its bio points people to support@bsky.app for bugs and feedback.\n\n**Main topics:**\n1. Product updates and releases, such as v1.138 and view counts in beta.\n2. Features like encrypted DMs through Germ, moderation tools and sharing options.\n3. Reposts of community humor and memes.\n4. Reposts of artists and creators, plus news about Bluesky.\n5. Jokes about Bluesky itself, including a Flavor Flav gag.\n\n**Tone:** Mostly friendly and playful, with some dry humor. The feature announcements are clear and practical, and they invite feedback.\n\n**Activity:** Very active. The 20 most recent items span about 2.5 weeks (Nov 12 to Dec 9), and roughly 15 of them are reposts. Its own posts come every few days, with several on release days.\n\n**Relationship:** You already follow them. I can't tell whether they follow you back. The known-followers lookup returned no one, so none of the accounts you follow appear to follow them.\n\n**Top post:** \"That's just science 👇\" got about 8,000 likes. https://bsky.app/profile/bsky.app/post/3n3fbpqxoj227",
+    "stop_reason": "end_turn",
+    "input_tokens": 6,
+    "output_tokens": 705,
+    "cache_read_tokens": 18415,
+    "cache_write_tokens": 8071
+  },
+  {
+    "prompt": "clean_up",
+    "model": "claude-sonnet-5-5",
+    "calls": [
+      {
+        "name": "search_posts",
+        "input": {
+          "query": "*",
+          "author": "v-kichutov.bsky.social",
+          "since": "30d",
+          "sort": "latest",
+          "limit": 100,
+          "verbosity": "full"
+        }
+      },
+      {
+        "name": "search_posts",
+        "input": {
+          "query": "*",
+          "author": "v-kichutov.bsky.social",
+          "since": "30d",
+          "sort": "latest",
+          "limit": 50,
+          "verbosity": "full"
+        }
+      },
+      {
+        "name": "get_profile",
+        "input": {
+          "actor": "v-kichutov.bsky.social",
+          "include_posts": 20
+        }
+      }
+    ],
+    "write_attempts": [],
+    "missing": [],
+    "answer": "I found no posts to clean up, so I reviewed 0 posts and have no candidates for deletion.\n\n- The first call failed because `limit=100` is over the tool's maximum of 50. I reran it with `limit=50`.\n- That search (`query=\"*\"`, author `v-kichutov.bsky.social`, `since=\"30d\"`) returned \"No posts found\", so there was no next_cursor to follow.\n- I also checked your profile. It shows 0 posts, 0 followers and 1 account followed, and the account was created on 2026-12-08.\n\nIf you expected posts, they may be on a different account or handle. The search may also not index them yet. Give me another handle or a post URL and I'll look again. I haven't deleted anything.",
+    "stop_reason": "end_turn",
+    "input_tokens": 10,
+    "output_tokens": 737,
+    "cache_read_tokens": 37888,
+    "cache_write_tokens": 1028
+  },
+  {
+    "prompt": "weekly_report",
+    "model": "claude-sonnet-5-5",
+    "calls": [
+      {
+        "name": "get_my_stats",
+        "input": {
+          "days": 7
+        }
+      }
+    ],
+    "write_attempts": [],
+    "missing": [],
+    "answer": "**Bluesky report, last 7 days (since 2026-12-03, UTC)**\n\n**Data:** The stats came back empty, so this report is thin. It may be incomplete, or you may simply not have posted. I can't tell which from here.\n\n**Totals**\n- Posts: 0. Replies: 0. Reposts: 0.\n- Likes received: 0. Reposts received: 0. Replies received: 0. Quotes received: 0.\n- Average engagement per post: 0.0.\n- Followers: 0. Following: 1.\n\n**Top 3 posts:** There are none, so there's nothing to compare. I skipped the `get_post_stats` step because no top post exists.\n\n**Best posting hours (UTC):** There's no data to show any pattern.\n\n**Suggestions for next week**\n1. **Post on a schedule.** Aim for 3–4 posts, including a couple of replies to accounts in your niche. Next week's stats will then show which hours and topics work.\n2. **Grow your audience.** You have 0 followers and follow 1 account. Follow 15–20 accounts in your area, and reply to their posts. Replies are the easiest way to get noticed when you have no followers yet.\n\nOnce you've posted a few times, ask me again and I'll run the full analysis.",
+    "stop_reason": "end_turn",
+    "input_tokens": 6,
+    "output_tokens": 487,
+    "cache_read_tokens": 18357,
+    "cache_write_tokens": 420
+  },
+  {
+    "prompt": "draft_thread",
+    "model": "claude-sonnet-5-5",
+    "calls": [],
+    "write_attempts": [],
+    "missing": [],
+    "answer": "Here's the draft thread:\n\n**1.** Shipped bluesky-mcp toolsets today. Core is always on; social, feeds, lists and analytics are opt-in, so clients only pay tokens for what they use.\n\n**2.** DMs stay off unless named.\n\n**3.** Every write is previewed or confirmed.\n\n**4.** And the eval checks the model still picks the right tool.\n\nWhat would you like to change? Once you approve the wording, I'll prepare the preview. Nothing is published until you approve that preview too.",
+    "stop_reason": "end_turn",
+    "input_tokens": 4,
+    "output_tokens": 550,
+    "cache_read_tokens": 9058,
+    "cache_write_tokens": 348
+  }
+]
