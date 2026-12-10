@@ -497,7 +497,7 @@ def register_write_tools(  # noqa: PLR0915
         with translate_errors():
             with audited(tool, target="(preview)", preview_id=preview_id):
                 stored = safety.previews.peek(preview_id)
-                check(answer, dangerous=True)
+                await check(answer, dangerous=True)
                 draft = stored.draft
                 files = await verify_media(draft)
                 safety.budget.reserve(draft.records())
@@ -574,7 +574,7 @@ def register_write_tools(  # noqa: PLR0915
                     "liked", uri, info.url, changed=False, record_uri=info.my_like_uri
                 )
             with audited("like_post", uri):
-                check(answer, dangerous=False)
+                await check(answer, dangerous=False)
                 ref = StrongRef(uri=info.uri, cid=info.cid)
                 like_uri = await write_one("like_post", uri, lambda: client.like(ref))
             return write_result("liked", uri, info.url, changed=True, record_uri=like_uri)
@@ -613,7 +613,7 @@ def register_write_tools(  # noqa: PLR0915
                     "followed", did, url, changed=False, record_uri=info.my_follow_uri
                 )
             with audited("follow_user", did):
-                check(answer, dangerous=False)
+                await check(answer, dangerous=False)
                 follow_uri = await write_one("follow_user", did, lambda: client.follow(did))
             return write_result("followed", did, url, changed=True, record_uri=follow_uri)
 
@@ -646,7 +646,7 @@ def register_write_tools(  # noqa: PLR0915
             if not like_uri:
                 return write_result("unliked", uri, info.url, changed=False)
             with audited("unlike_post", uri):
-                check(answer, dangerous=True)
+                await check(answer, dangerous=True)
                 await write_one("unlike_post", uri, lambda: client.unlike(like_uri))
             return write_result("unliked", uri, info.url, changed=True)
 
@@ -673,7 +673,7 @@ def register_write_tools(  # noqa: PLR0915
             if not follow_uri:
                 return write_result("unfollowed", did, url, changed=False)
             with audited("unfollow_user", did):
-                check(answer, dangerous=True)
+                await check(answer, dangerous=True)
                 await write_one("unfollow_user", did, lambda: client.unfollow(follow_uri))
             return write_result("unfollowed", did, url, changed=True)
 
@@ -703,7 +703,7 @@ def register_write_tools(  # noqa: PLR0915
             if info is None:
                 return write_result("deleted", uri, None, changed=False)
             with audited("delete_post", uri):
-                check(answer, dangerous=True)
+                await check(answer, dangerous=True)
                 await write_one("delete_post", uri, lambda: client.delete_post(uri))
             return write_result("deleted", uri, info.url, changed=True)
 

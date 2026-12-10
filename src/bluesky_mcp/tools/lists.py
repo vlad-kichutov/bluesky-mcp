@@ -153,7 +153,7 @@ def register_list_tools(  # noqa: PLR0915
                         "list_created", item.uri, item.url, changed=False, record_uri=item.uri
                     )
             with audited("create_list", me.did):
-                check(answer, dangerous=False)
+                await check(answer, dangerous=False)
                 uri = await kit.write_one(
                     "create_list",
                     me.did,
@@ -196,7 +196,7 @@ def register_list_tools(  # noqa: PLR0915
                     "added_to_list", did, target.url, changed=False, record_uri=existing
                 )
             with audited("add_to_list", did):
-                check(answer, dangerous=target.purpose == "mod")
+                await check(answer, dangerous=target.purpose == "mod")
                 item = await kit.write_one(
                     "add_to_list", did, lambda: client.add_to_list(target.uri, did)
                 )
@@ -230,7 +230,7 @@ def register_list_tools(  # noqa: PLR0915
             if item is None:
                 return kit.result("removed_from_list", did, target.url, changed=False)
             with audited("remove_from_list", did):
-                check(answer, dangerous=True)
+                await check(answer, dangerous=True)
                 await kit.write_one("remove_from_list", did, lambda: client.remove_from_list(item))
             return kit.result("removed_from_list", did, target.url, changed=True)
 
@@ -259,6 +259,6 @@ def register_list_tools(  # noqa: PLR0915
             except NotFoundError:
                 return kit.result("list_deleted", uri, None, changed=False)
             with audited("delete_list", uri):
-                check(answer, dangerous=True)
+                await check(answer, dangerous=True)
                 await kit.write_one("delete_list", uri, lambda: client.delete_list(uri))
             return kit.result("list_deleted", uri, target.url, changed=True)

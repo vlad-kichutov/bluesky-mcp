@@ -134,7 +134,7 @@ def register_feed_tools(  # noqa: PLR0915
             if info.bookmarked:
                 return kit.result("bookmarked", uri, info.url, changed=False)
             with audited("bookmark_post", uri):
-                check(answer, dangerous=False)
+                await check(answer, dangerous=False)
                 ref = StrongRef(uri=info.uri, cid=info.cid)
                 await kit.private_write("bookmark_post", uri, lambda: client.bookmark(ref))
             return kit.result("bookmarked", uri, info.url, changed=True)
@@ -163,6 +163,6 @@ def register_feed_tools(  # noqa: PLR0915
             if not info.bookmarked:
                 return kit.result("unbookmarked", uri, info.url, changed=False)
             with audited("unbookmark_post", uri):
-                check(answer, dangerous=False)
+                await check(answer, dangerous=False)
                 await kit.private_write("unbookmark_post", uri, lambda: client.unbookmark(uri))
             return kit.result("unbookmarked", uri, info.url, changed=True)

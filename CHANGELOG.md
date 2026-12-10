@@ -52,6 +52,9 @@ All notable changes to this project are documented here. The format follows
 - Streamable HTTP transport (`BLUESKY_TRANSPORT=http`): localhost by default;
   a bearer token and allowed hosts are required on any other address; `Host`
   and `Origin` are checked against DNS rebinding.
+- Confirmation for clients without elicitation: a one-time local page, linked
+  through URL elicitation where the client supports it, or opened in the
+  browser by the server with `BLUESKY_CONFIRM_PAGE=1` (stdio only).
 
 ### Changed
 

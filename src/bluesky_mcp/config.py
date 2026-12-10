@@ -89,6 +89,7 @@ class Settings(BaseModel):
     require_alt: bool = True
     toolsets: frozenset[Toolset] = frozenset({Toolset.CORE})
     max_response_kb: Annotated[int, Field(ge=8, le=1024)] = 48
+    confirm_page: bool = False
     transport: Literal["stdio", "http"] = "stdio"
     http_host: str = "127.0.0.1"
     http_port: Annotated[int, Field(ge=1, le=65535)] = 8000
@@ -153,6 +154,11 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def _check_http(self) -> Settings:
+        if self.confirm_page and self.transport != "stdio":
+            raise ValueError(
+                "confirm_page: works only with stdio, where the server runs on the "
+                "user's own machine and can open their browser"
+            )
         if self.transport != "http" or self.http_loopback:
             return self
         if self.http_token is None:
@@ -253,6 +259,7 @@ _FIELDS: dict[str, str] = {
     "toolsets": "TOOLSETS",
     "max_response_kb": "MAX_RESPONSE_KB",
     "data_dir": "DATA_DIR",
+    "confirm_page": "CONFIRM_PAGE",
     "transport": "TRANSPORT",
     "http_host": "HTTP_HOST",
     "http_port": "HTTP_PORT",

@@ -152,7 +152,7 @@ def register_dm_tools(server: MCPServer, client: BlueskyClient, kit: WriteKit | 
             if conversation and await already_sent(client, conversation.id, cleaned):
                 return kit.result("message_sent", did, url, changed=False)
             with kit.audited("send_message", did):
-                kit.check(answer, dangerous=True, always=True)
+                await kit.check(answer, dangerous=True, always=True)
                 if conversation is None:
                     conversation = await client.conversation_with(did, open_new=True)
                 if conversation is None:  # pragma: no cover - open_new returns one

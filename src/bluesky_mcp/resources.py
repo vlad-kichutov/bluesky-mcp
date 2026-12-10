@@ -54,8 +54,17 @@ def budget_of(safety: WriteSafety) -> Budget:
 def _confirmation(settings: Settings) -> str:
     if settings.mode is Mode.READ_ONLY:
         return "No writes in read_only mode."
+    page = (
+        " Clients that cannot ask get a confirmation page in the user's browser."
+        if settings.confirm_page
+        else ""
+    )
     if settings.require_confirmation:
+        if page:
+            return "Before every write." + page
         return "Before every write; writes are refused in clients that cannot ask."
+    if page:
+        return "Before publishing, deleting, blocking and sending messages." + page
     return (
         "Before publishing, deleting, blocking and sending messages, if the client "
         "supports elicitation; direct messages are refused if it does not."

@@ -42,3 +42,13 @@ def private_data_dir(
     folder = tmp_path_factory.mktemp("data")
     monkeypatch.setattr("bluesky_mcp.server.default_data_dir", lambda: folder)
     return folder
+
+
+@pytest.fixture(autouse=True)
+def no_real_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test must never open the user's browser."""
+
+    def refuse(url: str, *args: object, **kwargs: object) -> bool:
+        raise AssertionError(f"a test tried to open a browser at {url}")
+
+    monkeypatch.setattr("webbrowser.open", refuse)

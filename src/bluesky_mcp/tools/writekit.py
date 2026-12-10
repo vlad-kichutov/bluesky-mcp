@@ -13,11 +13,13 @@ from contextlib import contextmanager
 from typing import Annotated, Any, Literal, TypeVar, cast
 
 from mcp.server.mcpserver import AcceptedElicitation, Context, Elicit, ElicitationResult
-from mcp.types import CallToolResult, ToolAnnotations
+from mcp.shared.exceptions import UrlElicitationRequiredError
+from mcp.types import CallToolResult, ElicitRequestURLParams, ToolAnnotations
 from pydantic import BaseModel, Field
 
 from bluesky_mcp import render
 from bluesky_mcp.bluesky import BlueskyClient, BlueskyError
+from bluesky_mcp.confirm_page import binding
 from bluesky_mcp.models import WriteAction, WriteResult
 from bluesky_mcp.params import InvalidArgumentError
 from bluesky_mcp.safety import (
@@ -72,13 +74,23 @@ class NotAsked(BaseModel):
     ``not_needed``: no confirmation is due (nothing to do, or a safe write) or the
     resolver could not look the target up; the tool body checks again and refuses
     if it is about to make a write that should have been confirmed.
+    ``unsupported``: the client cannot ask; ``url``: it can only open a link (URL
+    elicitation). For both, ``question`` is what the confirmation page shows.
     """
 
-    reason: Literal["not_needed", "unsupported"]
+    reason: Literal["not_needed", "unsupported", "url"]
+    question: str | None = None
 
 
 Ask = Elicit[Confirmation] | NotAsked
 Answer = ElicitationResult[Confirmation]
+
+
+def client_can_open_url(ctx: Context) -> bool:
+    """True if the client declared URL elicitation: it shows the user a link."""
+    caps = ctx.client_capabilities
+    elicitation = caps.elicitation if caps is not None else None
+    return elicitation is not None and elicitation.url is not None
 
 
 def client_can_elicit(ctx: Context) -> bool:
@@ -100,23 +112,34 @@ class WriteKit:
         write (direct messages); without elicitation ``check`` then refuses."""
         if not (dangerous or always or self.safety.require_confirmation):
             return NotAsked(reason="not_needed")
-        if not client_can_elicit(ctx):
-            return NotAsked(reason="unsupported")
-        return Elicit(strip_invisible(message), Confirmation)
+        question = strip_invisible(message)
+        if client_can_elicit(ctx):
+            return Elicit(question, Confirmation)
+        if self.safety.page is not None and client_can_open_url(ctx):
+            return NotAsked(reason="url", question=question)
+        return NotAsked(reason="unsupported", question=question)
 
-    def check(self, answer: Answer, *, dangerous: bool, always: bool = False) -> None:
+    async def check(self, answer: Answer, *, dangerous: bool, always: bool = False) -> None:
         """Raise unless the write may go ahead.
 
         Call it right before writing: the resolver ran earlier and may have seen an
         older state (the AppView lags), so ``not_needed`` is refused for any write
-        that must be confirmed.
+        that must be confirmed. A client that cannot ask gets the confirmation page
+        where it is available (see ``confirm_page``).
         """
         strict = always or self.safety.require_confirmation
         if isinstance(answer, AcceptedElicitation):
             # The resolver may inject NotAsked instead of an elicited Confirmation.
             data = cast(object, answer.data)
             if isinstance(data, NotAsked):
-                if data.reason == "unsupported":
+                if (
+                    (dangerous or strict)
+                    and data.question is not None
+                    and data.reason != "not_needed"
+                    and await self._confirmed_on_page(data.reason, data.question)
+                ):
+                    return
+                if data.reason in ("unsupported", "url"):
                     if always:
                         raise ConfirmationError(
                             "This action always needs the user's confirmation, but this "
@@ -144,6 +167,42 @@ class WriteKit:
             "Do not retry unless the user asks again."
         )
 
+    async def _confirmed_on_page(self, reason: str, question: str) -> bool:
+        """Confirm on the local page if this client and server can; False if not.
+
+        Raises ``DeclinedError`` if the user declines or does not answer, and
+        ``UrlElicitationRequiredError`` to have the client show the page.
+        """
+        page = self.safety.page
+        if page is None:
+            return False
+        if reason == "url":
+            decision = page.take(question)
+            if decision is None:
+                url = page.url_for(question)
+                raise UrlElicitationRequiredError(
+                    [
+                        ElicitRequestURLParams(
+                            message="Confirm this Bluesky action in your browser.",
+                            url=url,
+                            elicitation_id=binding(question)[:32],
+                        )
+                    ],
+                    "The user must confirm this in the page the client shows. Call the "
+                    "tool again with the same arguments after they answer.",
+                )
+        elif self.safety.open_page:
+            decision = await page.ask(question)
+        else:
+            return False
+        if decision != "confirmed":
+            raise DeclinedError(
+                "The user did not confirm on the confirmation page (declined, or no "
+                "answer in time). Nothing was written. Do not retry unless the user "
+                "asks again."
+            )
+        return True
+
     @contextmanager
     def audited(self, tool: str, target: str, preview_id: str | None = None) -> Generator[None]:
         """Audit refusals and failures of a write; successes are audited by the caller."""
@@ -152,6 +211,15 @@ class WriteKit:
             yield
         except DeclinedError:
             audit.record(tool=tool, target=target, preview_id=preview_id, result="declined")
+            raise
+        except UrlElicitationRequiredError:
+            audit.record(
+                tool=tool,
+                target=target,
+                preview_id=preview_id,
+                result="refused",
+                detail="awaiting confirmation page",
+            )
             raise
         except (WriteRefusedError, InvalidArgumentError) as exc:
             audit.record(

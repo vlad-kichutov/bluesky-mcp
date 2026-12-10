@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Literal
 
 from bluesky_mcp.config import ConfigError
+from bluesky_mcp.confirm_page import ConfirmPage
 from bluesky_mcp.models import Draft, PostPreview
 from bluesky_mcp.state import StateDB
 
@@ -323,5 +324,9 @@ class WriteSafety:
     budget: WriteBudget
     audit: AuditLog
     require_confirmation: bool = False
+    page: ConfirmPage | None = None
+    """Local confirmation page for clients that cannot ask; None if not local."""
+    open_page: bool = False
+    """BLUESKY_CONFIRM_PAGE: open the page in the browser for clients without elicitation."""
     state: StateDB | None = None
     """The state file behind the budget and audit, if any; closed with the server."""

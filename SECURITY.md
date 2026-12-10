@@ -52,6 +52,16 @@ All of these are enforced by the server. Tool annotations (`readOnlyHint`,
    clients without elicitation. Write tools also carry
    `_meta["anthropic/requiresUserInteraction"] = true`, so Claude Code always asks
    for permission before calling them.
+   **Without elicitation**, the server can still ask through a local web page
+   (`confirm_page.py`): a client that supports URL elicitation gets a one-time
+   link in a `-32042` error, which it shows to the user and not to the model;
+   with `BLUESKY_CONFIRM_PAGE=1` (stdio only) the server opens the page in the
+   user's browser itself and waits up to 2 minutes. The address is never part
+   of a tool result. The page listens on 127.0.0.1 only, on a random port; each
+   question gets its own 256-bit address, valid for 5 minutes and for one
+   answer, bound to the exact text shown. An answer must be a POST with this
+   page's own `Origin` and `Host`; the page runs no script, cannot be framed and
+   HTML-escapes the question.
 4. **Destructive actions.** `delete_post` only deletes posts in the user's own
    repository and shows the post's text in the confirmation.
 5. **Untrusted content** (T1). Text written by others (posts, names, bios, alt
@@ -125,7 +135,8 @@ All of these are enforced by the server. Tool annotations (`readOnlyHint`,
 ## Confirmation support by client
 
 As of December 2026. Where elicitation is missing, safety rests on preview →
-commit, modes, the budget and the client's own tool-permission prompt.
+commit, modes, the budget and the client's own tool-permission prompt, plus the
+confirmation page if it is on.
 
 | Client | Elicitation | Notes |
 |---|---|---|
@@ -133,16 +144,19 @@ commit, modes, the budget and the client's own tool-permission prompt.
 | VS Code (Copilot) | yes | Not in Autopilot. |
 | Cursor | reported yes | Reports of hangs. |
 | Claude Desktop | unreliable | Use `BLUESKY_REQUIRE_CONFIRMATION=true` only if it works for you. |
+| Any client without elicitation | no | `BLUESKY_CONFIRM_PAGE=1` (stdio) confirms in the browser instead. |
 
 ## Limits of this approach
 
 - **The model still chooses what to prepare.** Injection can influence the text
   it drafts. Preview and confirmation put a human in front of the final text,
   but only if the human reads it.
-- **Without elicitation, the server cannot ask anyone.** A model that ignores its
-  instructions could call `publish_post` right after `prepare_post`. The client's
-  permission prompt is then the only human check; turn on
-  `BLUESKY_REQUIRE_CONFIRMATION` if your client supports elicitation.
+- **The confirmation page is a speed bump.** It stops the model, web pages and
+  other machines, not other programs of the same user: one that can read the
+  browser's memory or process list could find the address and press Confirm.
+  Without elicitation and without the page, the server cannot ask anyone: safety
+  rests on preview → commit, modes, the budget and the client's own
+  tool-permission prompt.
 - **Localhost is not a user boundary.** Without a token, any program of any user
   on the machine can call a server that listens on 127.0.0.1. On a shared machine
   set `BLUESKY_HTTP_TOKEN` even for localhost, or use stdio, where only the client

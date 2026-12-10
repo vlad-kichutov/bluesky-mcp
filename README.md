@@ -198,6 +198,7 @@ All configuration comes from environment variables. Secrets are never tool argum
 | `BLUESKY_TOOLSETS` | no | `core` | Extra tool groups, comma-separated: `social`, `feeds`, `lists`, `analytics`, `dm`, or `all` (everything except `dm`). `core` is always on. |
 | `BLUESKY_WRITE_BUDGET_PER_HOUR` | no | `30` | Maximum records written per hour (each post of a thread counts). `0` disables writes. |
 | `BLUESKY_REQUIRE_CONFIRMATION` | no | `false` | Ask the user before every write; refuse writes if the client cannot ask (no elicitation support). |
+| `BLUESKY_CONFIRM_PAGE` | no | `false` | stdio only. In clients without elicitation, open a one-time local page in your browser to confirm publishing, deleting, blocking and messages (and every write with `BLUESKY_REQUIRE_CONFIRMATION`). The call waits up to 2 minutes for your answer. |
 | `BLUESKY_AUDIT_LOG` | no | | Path to an extra JSONL audit log of write attempts. Audit entries always go to the stderr log and, unless `BLUESKY_DATA_DIR=off`, to the state file. |
 | `BLUESKY_DATA_DIR` | no | per platform | Folder for `state.db`, which keeps the write budget and audit trail across restarts (macOS `~/Library/Application Support/bluesky-mcp`, Linux `$XDG_STATE_HOME/bluesky-mcp` or `~/.local/state/bluesky-mcp`, Windows `%LOCALAPPDATA%\bluesky-mcp`). Created only when writes are on. `off`: keep them in memory. |
 | `BLUESKY_LOG_LEVEL` | no | `INFO` | Logs are JSON lines on stderr. |

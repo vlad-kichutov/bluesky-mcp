@@ -174,7 +174,7 @@ def register_social_tools(  # noqa: PLR0915
                     "reposted", uri, info.url, changed=False, record_uri=info.my_repost_uri
                 )
             with audited("repost_post", uri):
-                check(answer, dangerous=False)
+                await check(answer, dangerous=False)
                 ref = StrongRef(uri=info.uri, cid=info.cid)
                 repost_uri = await kit.write_one("repost_post", uri, lambda: client.repost(ref))
             return kit.result("reposted", uri, info.url, changed=True, record_uri=repost_uri)
@@ -206,7 +206,7 @@ def register_social_tools(  # noqa: PLR0915
             if info.muted:
                 return kit.result("muted", did, url, changed=False)
             with audited("mute_user", did):
-                check(answer, dangerous=False)
+                await check(answer, dangerous=False)
                 await kit.private_write("mute_user", did, lambda: client.mute(did))
             return kit.result("muted", did, url, changed=True)
 
@@ -234,7 +234,7 @@ def register_social_tools(  # noqa: PLR0915
             if not info.muted:
                 return kit.result("unmuted", did, url, changed=False)
             with audited("unmute_user", did):
-                check(answer, dangerous=False)
+                await check(answer, dangerous=False)
                 await kit.private_write("unmute_user", did, lambda: client.unmute(did))
             return kit.result("unmuted", did, url, changed=True)
 
@@ -252,7 +252,7 @@ def register_social_tools(  # noqa: PLR0915
         """Mark all your notifications as read, as opening them in the app does."""
         with translate_errors():
             with audited("mark_notifications_read", "notifications"):
-                check(answer, dangerous=False)
+                await check(answer, dangerous=False)
                 await kit.private_write(
                     "mark_notifications_read", "notifications", client.mark_notifications_read
                 )
@@ -287,7 +287,7 @@ def register_social_tools(  # noqa: PLR0915
             if not repost_uri:
                 return kit.result("unreposted", uri, info.url, changed=False)
             with audited("unrepost_post", uri):
-                check(answer, dangerous=True)
+                await check(answer, dangerous=True)
                 await kit.write_one("unrepost_post", uri, lambda: client.unrepost(repost_uri))
             return kit.result("unreposted", uri, info.url, changed=True)
 
@@ -319,7 +319,7 @@ def register_social_tools(  # noqa: PLR0915
             if info.my_block_uri:
                 return kit.result("blocked", did, url, changed=False, record_uri=info.my_block_uri)
             with audited("block_user", did):
-                check(answer, dangerous=True)
+                await check(answer, dangerous=True)
                 block_uri = await kit.write_one("block_user", did, lambda: client.block(did))
             return kit.result("blocked", did, url, changed=True, record_uri=block_uri)
 
@@ -346,6 +346,6 @@ def register_social_tools(  # noqa: PLR0915
             if not block_uri:
                 return kit.result("unblocked", did, url, changed=False)
             with audited("unblock_user", did):
-                check(answer, dangerous=True)
+                await check(answer, dangerous=True)
                 await kit.write_one("unblock_user", did, lambda: client.unblock(block_uri))
             return kit.result("unblocked", did, url, changed=True)

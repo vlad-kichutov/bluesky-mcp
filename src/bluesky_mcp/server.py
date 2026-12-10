@@ -14,6 +14,7 @@ from mcp.types import CallToolResult, InputRequiredResult, Tool
 from bluesky_mcp import __version__
 from bluesky_mcp.bluesky import AtprotoBlueskyClient, BlueskyClient
 from bluesky_mcp.config import Mode, Settings, Toolset
+from bluesky_mcp.confirm_page import ConfirmPage
 from bluesky_mcp.media import MediaConfig
 from bluesky_mcp.prompts import register_prompts
 from bluesky_mcp.resources import register_resources
@@ -129,6 +130,9 @@ def build_safety(settings: Settings) -> WriteSafety:
         budget=WriteBudget(settings.write_budget_per_hour, store=state, account=account),
         audit=AuditLog(settings.audit_log, store=state, account=account),
         require_confirmation=settings.require_confirmation,
+        # The page must be reachable by the user's browser: only a local server.
+        page=ConfirmPage() if settings.transport == "stdio" or settings.http_loopback else None,
+        open_page=settings.confirm_page,
         state=state,
     )
 
@@ -163,8 +167,11 @@ def build_server(
         finally:
             if owned is not None:
                 await owned.aclose()
-            if owned_safety is not None and owned_safety.state is not None:
-                owned_safety.state.close()
+            if owned_safety is not None:
+                if owned_safety.page is not None:
+                    owned_safety.page.close()
+                if owned_safety.state is not None:
+                    owned_safety.state.close()
 
     server = BlueskyMCPServer(
         SERVER_NAME,
