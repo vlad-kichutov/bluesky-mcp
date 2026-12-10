@@ -15,7 +15,7 @@ from mcp.types import INVALID_PARAMS
 from pydantic import Field
 
 from bluesky_mcp.config import Mode, Settings, Toolset
-from bluesky_mcp.params import InvalidArgumentError, parse_time
+from bluesky_mcp.params import MAX_LIMIT, InvalidArgumentError, parse_time
 from bluesky_mcp.refs import parse_actor
 
 SinceArg = Annotated[
@@ -123,7 +123,7 @@ def register_prompts(server: MCPServer, settings: Settings) -> None:
         return (
             f"Help me clean up my Bluesky posts from the last {period} days.\n\n"
             f'1. Call search_posts with query="*", author="{me}", since="{period}d", '
-            'sort="latest" and limit=100. Follow next_cursor once if there is more.\n'
+            f'sort="latest" and limit={MAX_LIMIT}. Follow next_cursor once if there is more.\n'
             "2. List candidates, one line each with the URL and why: typos or broken "
             "links, posts that are out of date, replies that read badly out of context, "
             "and duplicates.\n"

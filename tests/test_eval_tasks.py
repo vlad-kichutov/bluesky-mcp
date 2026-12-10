@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -15,8 +16,10 @@ from evals.report import END, START, load_results, table, write_readme
 from evals.run import build_messages, run_model
 from evals.tasks import Call, Task, check_arg, load_tasks, score
 from mcp import Client
+from mcp.types import TextContent
 
 from bluesky_mcp.config import Mode, Settings, Toolset
+from bluesky_mcp.params import MAX_LIMIT
 from bluesky_mcp.server import build_server
 from tests.fakes import FakeBluesky
 from tests.test_token_budget import model_visible_tools
@@ -131,8 +134,13 @@ async def test_live_prompt_cases_match_the_server(settings: Settings) -> None:
     async with Client(build_server(full, client=FakeBluesky())) as c:
         prompts = {p.name for p in (await c.list_prompts()).prompts}
         tools = {t.name for t in (await c.list_tools()).tools}
+        texts: list[str] = []
         for case in CASES:
-            await c.get_prompt(case.prompt, case.args)
+            prompt = await c.get_prompt(case.prompt, case.args)
+            texts += [m.content.text for m in prompt.messages if isinstance(m.content, TextContent)]
+    # A limit the prompt asks for must be one the tools accept.
+    limits = [int(n) for text in texts for n in re.findall(r"\blimit=(\d+)", text)]
+    assert limits and all(1 <= n <= MAX_LIMIT for n in limits)
     assert {case.prompt for case in CASES} == prompts
     assert all(case.expect <= tools for case in CASES)
     writes = {t for t in tools if t not in WRITES}
