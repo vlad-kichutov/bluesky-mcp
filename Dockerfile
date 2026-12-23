@@ -3,7 +3,7 @@
 #   docker run -i --rm -e BLUESKY_HANDLE -e BLUESKY_APP_PASSWORD ghcr.io/vlad-kichutov/bluesky-mcp
 # Base images are pinned by digest (the tag is for reading); Dependabot updates both.
 
-FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # --- build: resolve the locked dependencies into a virtualenv ------------------------
 FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS build
